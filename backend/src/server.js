@@ -1,0 +1,515 @@
+
+// Import packages
+const askGemini = require("./providers/gemini");
+const getGeminiModels = require("./providers/geminiModels");
+const askGroq = require("./providers/groq");
+const getGroqModels = require("./providers/groqModels");
+const askOpenRouter = require("./providers/openrouter");
+const getOpenRouterModels = require("./providers/openrouterModels");
+const askNvidia = require("./providers/nvidia");
+const getNvidiaModels = require("./providers/nvidiaModels");
+const getAllModels = require("./services/modelDiscovery");
+const filterFreeModels = require("./services/freeModelFilter");
+const checkModelHealth = require("./services/modelHealthCheck");
+const checkFreeModels = require("./services/checkFreeModels");
+const selectBestModel = require("./services/selectBestModel");
+const getModelStatistics = require("./services/modelStatistics");
+const askAgent = require("./services/aiAgent");
+const express = require("express");
+const cors = require("cors");
+require("dotenv").config();
+
+// Create Express application
+const app = express();
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Test route
+app.get("/", (req, res) => {
+    res.json({
+        success: true,
+        message: "Free AI Agent API is running!"
+    });
+});
+
+// Health check route
+app.get("/api/health", (req, res) => {
+    res.json({
+        success: true,
+        status: "healthy",
+        agent: "Free AI Agent",
+        timestamp: new Date().toISOString()
+    });
+});
+
+// Start server
+const PORT = process.env.PORT || 5000;
+
+app.post("/api/ai/gemini", async (req, res) => {
+    try {
+        const { prompt } = req.body;
+
+        if (!prompt || !prompt.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Prompt is required"
+            });
+        }
+
+        const answer = await askGemini(prompt);
+
+        res.json({
+            success: true,
+            provider: "Gemini",
+            answer
+        });
+
+    } catch (error) {
+        console.error("Gemini error:", error.response?.data || error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Gemini request failed"
+        });
+    }
+});
+
+app.get("/api/models/gemini", async (req, res) => {
+    try {
+        const models = await getGeminiModels();
+
+        res.json({
+            success: true,
+            provider: "Gemini",
+            total: models.length,
+            models: models
+        });
+
+    } catch (error) {
+        console.error(
+            "Gemini models error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve Gemini models"
+        });
+    }
+});
+
+
+app.post("/api/ai/groq", async (req, res) => {
+    try {
+        const { prompt } = req.body;
+
+        if (!prompt || !prompt.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Prompt is required"
+            });
+        }
+
+        const answer = await askGroq(prompt);
+
+        res.json({
+            success: true,
+            provider: "Groq",
+            answer
+        });
+
+    } catch (error) {
+        console.error("Groq error:", error.response?.data || error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Groq request failed"
+        });
+    }
+});
+
+app.get("/api/models/groq", async (req, res) => {
+    try {
+        const models = await getGroqModels();
+
+        res.json({
+            success: true,
+            provider: "Groq",
+            total: models.length,
+            models: models
+        });
+
+    } catch (error) {
+        console.error(
+            "Groq models error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve Groq models"
+        });
+    }
+});
+
+
+app.post("/api/ai/openrouter", async (req, res) => {
+    try {
+        const { prompt } = req.body;
+
+        if (!prompt || !prompt.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Prompt is required"
+            });
+        }
+
+        const answer = await askOpenRouter(prompt);
+
+        res.json({
+            success: true,
+            provider: "OpenRouter",
+            answer
+        });
+
+    } catch (error) {
+        console.error(
+            "OpenRouter error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "OpenRouter request failed"
+        });
+    }
+});
+
+app.get("/api/models/openrouter", async (req, res) => {
+    try {
+        const models = await getOpenRouterModels();
+
+        res.json({
+            success: true,
+            provider: "OpenRouter",
+            total: models.length,
+            models: models
+        });
+
+    } catch (error) {
+        console.error(
+            "OpenRouter models error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve OpenRouter models"
+        });
+    }
+});
+
+app.post("/api/ai/nvidia", async (req, res) => {
+    try {
+        const { prompt } = req.body;
+
+        if (!prompt || !prompt.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Prompt is required"
+            });
+        }
+
+        const answer = await askNvidia(prompt);
+
+        res.json({
+            success: true,
+            provider: "NVIDIA",
+            answer
+        });
+
+    } catch (error) {
+        console.error(
+            "NVIDIA error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "NVIDIA request failed"
+        });
+    }
+});
+
+app.get("/api/models/nvidia", async (req, res) => {
+    try {
+        const models = await getNvidiaModels();
+
+        res.json({
+            success: true,
+            provider: "NVIDIA",
+            total: models.length,
+            models: models
+        });
+
+    } catch (error) {
+        console.error(
+            "NVIDIA models error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve NVIDIA models"
+        });
+    }
+});
+
+app.get("/api/models", async (req, res) => {
+    try {
+        const models = await getAllModels();
+
+        const providers = [...new Set(
+            models.map(model => model.provider)
+        )];
+
+        res.json({
+            success: true,
+            total: models.length,
+            providers: providers,
+            models: models
+        });
+
+    } catch (error) {
+        console.error("Model discovery error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve models"
+        });
+    }
+});
+
+app.get("/api/models/free", async (req, res) => {
+    try {
+        const models = await getAllModels();
+
+        const freeModels = filterFreeModels(models);
+
+        const providers = [...new Set(
+            freeModels.map(model => model.provider)
+        )];
+
+        res.json({
+            success: true,
+            total: freeModels.length,
+            providers: providers,
+            models: freeModels
+        });
+
+    } catch (error) {
+        console.error("Free models error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve free models"
+        });
+    }
+});
+
+app.post("/api/models/health", async (req, res) => {
+    try {
+        const { modelId } = req.body;
+
+        if (!modelId || !modelId.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Model ID is required"
+            });
+        }
+
+        const result = await checkModelHealth(modelId);
+
+        res.json({
+            success: true,
+            result: result
+        });
+
+    } catch (error) {
+        console.error("Health check error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Health check failed"
+        });
+    }
+});
+
+app.get("/api/models/check-free", async (req, res) => {
+    try {
+        const results = await checkFreeModels();
+
+        const availableModels = results.filter(
+            model => model.available
+        );
+
+        res.json({
+            success: true,
+            total: results.length,
+            available: availableModels.length,
+            unavailable: results.length - availableModels.length,
+            models: results
+        });
+
+    } catch (error) {
+        console.error(
+            "Free models check error:",
+            error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Could not check free models"
+        });
+    }
+});
+
+app.get("/api/models/best", async (req, res) => {
+    try {
+        const models = await checkFreeModels();
+
+        const bestModel = selectBestModel(models);
+
+        if (!bestModel) {
+            return res.status(404).json({
+                success: false,
+                message: "No available free models found"
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Best free model selected",
+            model: bestModel
+        });
+
+    } catch (error) {
+        console.error(
+            "Best model selection error:",
+            error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Could not select best model"
+        });
+    }
+});
+
+app.post("/api/agent/ask", async (req, res) => {
+    try {
+        const { prompt } = req.body;
+
+        if (!prompt || !prompt.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Prompt is required"
+            });
+        }
+
+        const result = await askAgent(prompt);
+
+        res.json({
+            success: true,
+            provider: result.provider,
+            model: result.model,
+            answer: result.answer
+        });
+
+    } catch (error) {
+        console.error(
+            "AI Agent error:",
+            error.response?.data || error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "AI Agent request failed"
+        });
+    }
+});
+
+
+app.get("/api/models/statistics", async (req, res) => {
+    try {
+        const result = await getAllModels();
+
+        const statistics = getModelStatistics(
+            Array.isArray(result) ? result : result.models
+        );
+
+        res.json({
+            success: true,
+            statistics
+        });
+    } catch (error) {
+        console.error("Model statistics error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Could not retrieve model statistics"
+        });
+    }
+});
+
+
+app.get("/api/models/test-health", async (req, res) => {
+    try {
+        const testModels = [
+            {
+                provider: "Gemini",
+                id: "gemini-3.1-flash-lite"
+            },
+            {
+                provider: "Groq",
+                id: "openai/gpt-oss-20b"
+            },
+            {
+                provider: "OpenRouter",
+                id: "meta/muse-ember-1.1:free"
+            },
+            {
+                provider: "NVIDIA",
+                id: "nvidia/nemotron-3.5-bolt-e4b"
+            }
+        ];
+
+        const results = [];
+
+        for (const model of testModels) {
+            const result = await checkModelHealth(model);
+            results.push(result);
+        }
+
+        res.json({
+            success: true,
+            results
+        });
+
+    } catch (error) {
+        console.error("Health test error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+});
+
+
+
+app.listen(PORT, () => {
+    console.log(`Free AI Agent running on http://localhost:${PORT}`);
+});
