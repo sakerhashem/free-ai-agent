@@ -291,3 +291,25 @@
         padding: 12px 20px;
     }
 }
+
+
+/* History table */
+.model-table td {
+    white-space: nowrap;
+}
+
+.model-table td:nth-child(2) {
+    white-space: normal;
+    min-width: 220px;
+}
+
+.model-table th:last-child,
+.model-table td:last-child {
+    min-width: 180px;
+}
+
+/* History status */
+.status-badge.error {
+    background: #fef3c7;
+    color: #92400e;
+}

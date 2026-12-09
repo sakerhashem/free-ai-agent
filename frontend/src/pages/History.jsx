@@ -46,7 +46,47 @@ function History() {
                 {error && <p className="error-message">{error}</p>}
 
                 {!loading && !error && (
-                    <p>History records found: {history.length}</p>
+                    <div className="model-table-container">
+                        <table className="model-table">
+                            <thead>
+                                <tr>
+                                    <th>Provider</th>
+                                    <th>Model</th>
+                                    <th>Availability</th>
+                                    <th>Status</th>
+                                    <th>Checked At</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                {history.map((item) => (
+                                    <tr key={item.id}>
+                                        <td>{item.aiModel.provider}</td>
+                                        <td>
+                                            {item.aiModel.name || item.aiModel.modelId}
+                                        </td>
+                                        <td>
+                                            <span className={`status-badge ${item.available ? "healthy" : "unavailable"}`}>
+                                                {item.available ? "Available" : "Unavailable"}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span className={`status-badge ${item.status}`}>
+                                                {item.status}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            {new Date(item.checkedAt).toLocaleString()}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+
+                        {history.length === 0 && (
+                            <p>No history records found.</p>
+                        )}
+                    </div>
                 )}
             </section>
         </div>
