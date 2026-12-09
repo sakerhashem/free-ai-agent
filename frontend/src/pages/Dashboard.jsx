@@ -10,6 +10,7 @@ function Dashboard() {
     const [refreshing, setRefreshing] = useState(false);
     const [models, setModels] = useState([]);
     const [searchTerm, setSearchTerm] = useState("");
+    const [selectedProvider, setSelectedProvider] = useState("all");
     const [error, setError] = useState("");
 
     useEffect(() => {
@@ -64,12 +65,19 @@ function Dashboard() {
     const filteredModels = models.filter((model) => {
         const search = searchTerm.toLowerCase();
 
-        return (
+        const matchesSearch =
             model.provider.toLowerCase().includes(search) ||
             model.name?.toLowerCase().includes(search) ||
-            model.id.toLowerCase().includes(search)
-        );
+            model.id.toLowerCase().includes(search);
+
+        const matchesProvider =
+            selectedProvider === "all" ||
+            model.provider === selectedProvider;
+
+        return matchesSearch && matchesProvider;
     });
+
+    const providers = [...new Set(models.map((model) => model.provider))];
 
     return (
         <div className="dashboard">
@@ -108,6 +116,20 @@ function Dashboard() {
                                 value={searchTerm}
                                 onChange={(event) => setSearchTerm(event.target.value)}
                             />
+
+                            <select
+                                className="provider-filter"
+                                value={selectedProvider}
+                                onChange={(event) => setSelectedProvider(event.target.value)}
+                            >
+                                <option value="all">All Providers</option>
+
+                                {providers.map((provider) => (
+                                    <option key={provider} value={provider}>
+                                        {provider}
+                                    </option>
+                                ))}
+                            </select>
 
                             <ModelTable models={filteredModels} />
                         </div>
