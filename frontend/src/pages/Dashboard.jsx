@@ -131,6 +131,10 @@ function Dashboard() {
                                 ))}
                             </select>
 
+                            <p className="model-count">
+                                Showing {filteredModels.length} of {models.length} models
+                            </p>
+
                             <ModelTable models={filteredModels} />
                         </div>
                     </>    

@@ -247,3 +247,11 @@
     }
 }
 
+/* Model count */
+.model-count {
+    margin: 0 0 12px;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 500;
+}
+
