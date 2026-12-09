@@ -27,6 +27,7 @@ function Dashboard() {
         fetchModels();
     }, []);
 
+    
     async function handleRefresh() {
         try {
             setRefreshing(true);
@@ -34,14 +35,21 @@ function Dashboard() {
 
             await refreshModels();
 
-            const updatedStats = await getModelStats();
+            const [updatedStats, updatedModels] = await Promise.all([
+                getModelStats(),
+                getModels()
+            ]);
+
             setStats(updatedStats);
+            setModels(updatedModels);
+
         } catch (error) {
             setError(error.message);
         } finally {
             setRefreshing(false);
         }
     }
+
 
     async function fetchModels() {
         try {
