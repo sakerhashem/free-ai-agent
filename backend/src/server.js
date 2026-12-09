@@ -20,6 +20,7 @@ const express = require("express");
 const cors = require("cors");
 const getModelHistory = require("./services/modelHistory");
 const getModelStats = require("./services/modelStats");
+const { refreshAvailableModels } = require("./services/modelCache");
 
 require("dotenv").config();
 
@@ -554,6 +555,23 @@ app.get("/api/models/stats", async (req, res) => {
         res.status(500).json({
             success: false,
             message: "Failed to fetch model statistics"
+        });
+    }
+});
+
+app.post("/api/models/refresh", async (req, res) => {
+    try {
+        const models = await refreshAvailableModels();
+
+        res.json({
+            success: true,
+            total: models.length,
+            message: "Models refreshed successfully"
+        });
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: error.message
         });
     }
 });

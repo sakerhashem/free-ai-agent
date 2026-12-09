@@ -1,0 +1,75 @@
+
+import { useEffect, useState } from "react";
+import StatsCards from "../components/StatsCards";
+import { getModelStats, refreshModels } from "../services/modelService";
+
+function Dashboard() {
+    const [stats, setStats] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [error, setError] = useState("");
+
+    useEffect(() => {
+        async function fetchStats() {
+            try {
+                const data = await getModelStats();
+                setStats(data);
+            } catch (error) {
+                setError(error.message);
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        fetchStats();
+    }, []);
+
+    async function handleRefresh() {
+        try {
+            setRefreshing(true);
+            setError("");
+
+            await refreshModels();
+
+            const updatedStats = await getModelStats();
+            setStats(updatedStats);
+        } catch (error) {
+            setError(error.message);
+        } finally {
+            setRefreshing(false);
+        }
+    }
+
+    return (
+        <div className="dashboard">
+            <header className="dashboard-header">
+                <div>
+                    <h1>AI Agent Dashboard</h1>
+                    <p>Monitor and manage your free AI models.</p>
+                </div>
+
+                <button
+                    className="refresh-button"
+                    onClick={handleRefresh}
+                    disabled={refreshing}
+                >
+                    {refreshing ? "Refreshing..." : "Refresh Models"}
+                </button>
+            </header>
+
+            <section className="dashboard-content">
+                <h2>Overview</h2>
+
+                {loading && <p>Loading statistics...</p>}
+
+                {error && <p className="error-message">{error}</p>}
+
+                {!loading && !error && (
+                    <StatsCards stats={stats} />
+                )}
+            </section>
+        </div>
+    );
+}
+
+export default Dashboard;
