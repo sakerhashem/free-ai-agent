@@ -15,6 +15,7 @@ const checkFreeModels = require("./services/checkFreeModels");
 const selectBestModel = require("./services/selectBestModel");
 const getModelStatistics = require("./services/modelStatistics");
 const askAgent = require("./services/aiAgent");
+const startModelScheduler = require("./services/modelScheduler");
 const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
@@ -512,4 +513,6 @@ app.get("/api/models/test-health", async (req, res) => {
 
 app.listen(PORT, () => {
     console.log(`Free AI Agent running on http://localhost:${PORT}`);
+
+    startModelScheduler();
 });
