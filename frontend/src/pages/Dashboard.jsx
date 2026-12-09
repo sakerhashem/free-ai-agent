@@ -9,6 +9,7 @@ function Dashboard() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [models, setModels] = useState([]);
+    const [searchTerm, setSearchTerm] = useState("");
     const [error, setError] = useState("");
 
     useEffect(() => {
@@ -60,6 +61,16 @@ function Dashboard() {
         }
     }
 
+    const filteredModels = models.filter((model) => {
+        const search = searchTerm.toLowerCase();
+
+        return (
+            model.provider.toLowerCase().includes(search) ||
+            model.name?.toLowerCase().includes(search) ||
+            model.id.toLowerCase().includes(search)
+        );
+    });
+
     return (
         <div className="dashboard">
             <header className="dashboard-header">
@@ -89,7 +100,16 @@ function Dashboard() {
                         <StatsCards stats={stats} />
                         <div className="models-section">
                             <h2>Free AI Models</h2>
-                            <ModelTable models={models} />
+
+                            <input
+                                type="text"
+                                className="model-search"
+                                placeholder="Search models or providers..."
+                                value={searchTerm}
+                                onChange={(event) => setSearchTerm(event.target.value)}
+                            />
+
+                            <ModelTable models={filteredModels} />
                         </div>
                     </>    
                 )}
