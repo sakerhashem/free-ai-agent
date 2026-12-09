@@ -19,6 +19,7 @@ const startModelScheduler = require("./services/modelScheduler");
 const express = require("express");
 const cors = require("cors");
 const getModelHistory = require("./services/modelHistory");
+const getModelStats = require("./services/modelStats");
 
 require("dotenv").config();
 
@@ -533,6 +534,26 @@ app.get("/api/models/history", async (req, res) => {
         res.status(500).json({
             success: false,
             message: "Failed to fetch model history"
+        });
+    }
+});
+
+// Modelstatistieken ophalen
+app.get("/api/models/stats", async (req, res) => {
+    try {
+        const stats = await getModelStats();
+
+        res.json({
+            success: true,
+            stats
+        });
+
+    } catch (error) {
+        console.error("Failed to fetch model stats:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch model statistics"
         });
     }
 });
