@@ -18,6 +18,8 @@ const askAgent = require("./services/aiAgent");
 const startModelScheduler = require("./services/modelScheduler");
 const express = require("express");
 const cors = require("cors");
+const getModelHistory = require("./services/modelHistory");
+
 require("dotenv").config();
 
 // Create Express application
@@ -505,6 +507,32 @@ app.get("/api/models/test-health", async (req, res) => {
         res.status(500).json({
             success: false,
             message: error.message
+        });
+    }
+});
+
+// Model controlehistorie ophalen
+app.get("/api/models/history", async (req, res) => {
+    try {
+        const limit = Math.min(
+            Math.max(parseInt(req.query.limit) || 50, 1),
+            100
+        );
+
+        const history = await getModelHistory(limit);
+
+        res.json({
+            success: true,
+            total: history.length,
+            history
+        });
+
+    } catch (error) {
+        console.error("Failed to fetch model history:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch model history"
         });
     }
 });

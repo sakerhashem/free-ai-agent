@@ -34,6 +34,16 @@ async function saveModels(models) {
             }
         });
 
+        await prisma.modelCheck.create({
+            data: {
+                aiModelId: savedModel.id,
+                available: model.available,
+                status: model.status,
+                error: model.error,
+                httpStatus: model.httpStatus
+            }
+        });
+
         savedModels.push(savedModel);
     }
 
