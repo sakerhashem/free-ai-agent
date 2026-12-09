@@ -1,12 +1,14 @@
 
 import { useEffect, useState } from "react";
 import StatsCards from "../components/StatsCards";
-import { getModelStats, refreshModels } from "../services/modelService";
+import { getModelStats, getModels, refreshModels } from "../services/modelService";
+import ModelTable from "../components/ModelTable";
 
 function Dashboard() {
     const [stats, setStats] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [models, setModels] = useState([]);
     const [error, setError] = useState("");
 
     useEffect(() => {
@@ -22,6 +24,7 @@ function Dashboard() {
         }
 
         fetchStats();
+        fetchModels();
     }, []);
 
     async function handleRefresh() {
@@ -37,6 +40,15 @@ function Dashboard() {
             setError(error.message);
         } finally {
             setRefreshing(false);
+        }
+    }
+
+    async function fetchModels() {
+        try {
+            const data = await getModels();
+            setModels(data);
+        } catch (error) {
+            setError(error.message);
         }
     }
 
@@ -65,7 +77,13 @@ function Dashboard() {
                 {error && <p className="error-message">{error}</p>}
 
                 {!loading && !error && (
-                    <StatsCards stats={stats} />
+                    <>
+                        <StatsCards stats={stats} />
+                        <div className="models-section">
+                            <h2>Free AI Models</h2>
+                            <ModelTable models={models} />
+                        </div>
+                    </>    
                 )}
             </section>
         </div>

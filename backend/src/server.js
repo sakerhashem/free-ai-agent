@@ -21,6 +21,7 @@ const cors = require("cors");
 const getModelHistory = require("./services/modelHistory");
 const getModelStats = require("./services/modelStats");
 const { refreshAvailableModels } = require("./services/modelCache");
+const getFreeModelsWithStatus = require("./services/modelList");
 
 require("dotenv").config();
 
@@ -299,19 +300,17 @@ app.get("/api/models", async (req, res) => {
 
 app.get("/api/models/free", async (req, res) => {
     try {
-        const models = await getAllModels();
-
-        const freeModels = filterFreeModels(models);
+        const models = await getFreeModelsWithStatus();
 
         const providers = [...new Set(
-            freeModels.map(model => model.provider)
+            models.map(model => model.provider)
         )];
 
         res.json({
             success: true,
-            total: freeModels.length,
-            providers: providers,
-            models: freeModels
+            total: models.length,
+            providers,
+            models
         });
 
     } catch (error) {

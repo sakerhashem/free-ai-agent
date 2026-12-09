@@ -117,3 +117,77 @@
         grid-template-columns: 1fr;
     }
 }
+
+
+/* Models section */
+.models-section {
+    margin-top: 40px;
+}
+
+.models-section h2 {
+    margin-bottom: 20px;
+    color: #172033;
+}
+
+/* Table container */
+.model-table-container {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+/* Table */
+.model-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.model-table th {
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 16px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.model-table td {
+    padding: 16px;
+    border-bottom: 1px solid #e2e8f0;
+    color: #334155;
+    font-size: 14px;
+}
+
+.model-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.model-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+/* Status badges */
+.status-badge {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.status-badge.healthy {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.status-badge.unavailable {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.status-badge.not_checked {
+    background: #f1f5f9;
+    color: #475569;
+}

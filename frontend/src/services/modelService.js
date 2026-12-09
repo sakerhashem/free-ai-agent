@@ -24,3 +24,15 @@ export async function refreshModels() {
 
     return await response.json();
 }
+
+export async function getModels() {
+    const response = await fetch(`${API_URL}/models/free`);
+
+    if (!response.ok) {
+        throw new Error("Failed to fetch models");
+    }
+
+    const data = await response.json();
+
+    return data.models;
+}
