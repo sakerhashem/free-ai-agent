@@ -2,26 +2,33 @@
 const cron = require("node-cron");
 const { refreshAvailableModels } = require("./modelCache");
 
+async function refreshModels() {
+    console.log("Model refresh started...");
+
+    try {
+        const models = await refreshAvailableModels();
+
+        console.log(
+            `Model refresh completed: ${models.length} models checked`
+        );
+    } catch (error) {
+        console.error(
+            "Model refresh failed:",
+            error.message
+        );
+    }
+}
+
 function startModelScheduler() {
-    // Elke 10 minuten de modelcache vernieuwen
-    cron.schedule("*/10 * * * *", async () => {
-        console.log("Scheduled model refresh started...");
+    // Voer direct een eerste controle uit bij het opstarten
+    refreshModels();
 
-        try {
-            const models = await refreshAvailableModels();
-
-            console.log(
-                `Scheduled refresh completed: ${models.length} models checked`
-            );
-        } catch (error) {
-            console.error(
-                "Scheduled model refresh failed:",
-                error.message
-            );
-        }
+    // Herhaal de controle iedere 30 minuten
+    cron.schedule("*/30 * * * *", () => {
+        refreshModels();
     });
 
-    console.log("Model scheduler started.");
+    console.log("Model scheduler started (every 30 minutes).");
 }
 
 module.exports = startModelScheduler;
