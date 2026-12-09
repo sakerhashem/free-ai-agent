@@ -3,9 +3,62 @@ const checkFreeModels = require("./checkFreeModels");
 
 let cachedModels = null;
 let lastUpdated = null;
+let refreshPromise = null;
 
 const CACHE_DURATION = 10 * 60 * 1000; // 10 minuten
 
+// Voer een nieuwe controle uit
+async function refreshCache() {
+
+    // Voorkom meerdere gelijktijdige controles
+    if (refreshPromise) {
+        console.log("Model cache refresh already running...");
+        return refreshPromise;
+    }
+
+    refreshPromise = (async () => {
+        try {
+            console.log("Refreshing model cache...");
+
+            const models = await checkFreeModels();
+
+            if (!Array.isArray(models)) {
+                throw new Error("Invalid model check result");
+            }
+
+            // Bewaar de nieuwe resultaten
+            cachedModels = models;
+            lastUpdated = Date.now();
+
+            console.log(
+                `Model cache updated: ${models.length} models`
+            );
+
+            return cachedModels;
+
+        } catch (error) {
+            console.error(
+                "Model cache refresh failed:",
+                error.message
+            );
+
+            // Behoud de vorige cache als die beschikbaar is
+            if (cachedModels !== null) {
+                console.log("Using previous cached models");
+                return cachedModels;
+            }
+
+            throw error;
+
+        } finally {
+            refreshPromise = null;
+        }
+    })();
+
+    return refreshPromise;
+}
+
+// Haal beschikbare modellen op
 async function getAvailableModels() {
     const now = Date.now();
 
@@ -16,31 +69,15 @@ async function getAvailableModels() {
         now - lastUpdated < CACHE_DURATION
     ) {
         console.log("Using cached models");
-
         return cachedModels;
     }
 
-    console.log("Refreshing model cache...");
-
-    // Nieuwe beschikbaarheidscontrole uitvoeren
-    const models = await checkFreeModels();
-
-    cachedModels = models;
-    lastUpdated = Date.now();
-
-    console.log(
-        `Model cache updated: ${models.length} models`
-    );
-
-    return cachedModels;
+    return await refreshCache();
 }
 
+// Forceer een nieuwe controle zonder de oude cache vooraf te wissen
 async function refreshAvailableModels() {
-    // Forceer een nieuwe controle
-    cachedModels = null;
-    lastUpdated = null;
-
-    return await getAvailableModels();
+    return await refreshCache();
 }
 
 module.exports = {
