@@ -1,5 +1,6 @@
 
 const checkFreeModels = require("./checkFreeModels");
+const saveModels = require("./modelStorage");
 
 let cachedModels = null;
 let lastUpdated = null;
@@ -26,13 +27,27 @@ async function refreshCache() {
                 throw new Error("Invalid model check result");
             }
 
-            // Bewaar de nieuwe resultaten
+            // Bewaar de nieuwe resultaten in de cache
             cachedModels = models;
             lastUpdated = Date.now();
 
             console.log(
                 `Model cache updated: ${models.length} models`
             );
+
+            // Bewaar de modellen ook in PostgreSQL
+            try {
+                const savedModels = await saveModels(models);
+
+                console.log(
+                    `${savedModels.length} models saved to PostgreSQL`
+                );
+            } catch (storageError) {
+                console.error(
+                    "Failed to save models to PostgreSQL:",
+                    storageError.message
+                );
+            }
 
             return cachedModels;
 

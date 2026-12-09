@@ -34,14 +34,16 @@ async function checkFreeModels() {
                         ...model,
                         available: result.available,
                         status: result.status,
-                        error: result.error || null
+                        error: result.error || null,
+                        httpStatus: result.httpStatus || null
                     };
                 } catch (error) {
                     return {
                         ...model,
                         available: false,
                         status: "error",
-                        error: error.message
+                        error: error.message,
+                        httpStatus: null
                     };
                 }
             })
