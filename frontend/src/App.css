@@ -404,3 +404,82 @@
     }
 }
 
+/* AI Chat messages */
+.chat-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    margin-bottom: 24px;
+}
+
+.chat-message {
+    padding: 18px;
+    border-radius: 12px;
+    line-height: 1.7;
+}
+
+.chat-message.user {
+    background: #eff6ff;
+    border: 1px solid #dbeafe;
+}
+
+.chat-message.assistant {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+}
+
+.chat-message strong {
+    display: block;
+    margin-bottom: 10px;
+}
+
+.markdown-content p {
+    margin: 10px 0;
+    line-height: 1.7;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3 {
+    margin: 20px 0 10px;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+    padding-left: 24px;
+    margin: 12px 0;
+}
+
+.markdown-content pre {
+    background: #172033;
+    color: #f8fafc;
+    padding: 18px;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin: 16px 0;
+}
+
+.markdown-content code {
+    font-family: Consolas, monospace;
+}
+
+.markdown-content :not(pre) > code {
+    background: #e2e8f0;
+    padding: 3px 6px;
+    border-radius: 4px;
+}
+
+.markdown-content a {
+    color: #2563eb;
+    text-decoration: none;
+}
+
+.markdown-content a:hover {
+    text-decoration: underline;
+}
+
+.chat-message small {
+    display: block;
+    margin-top: 16px;
+    color: #64748b;
+}
