@@ -109,32 +109,33 @@ function Dashboard() {
                         <div className="models-section">
                             <h2>Free AI Models</h2>
 
-                            <input
-                                type="text"
-                                className="model-search"
-                                placeholder="Search models or providers..."
-                                value={searchTerm}
-                                onChange={(event) => setSearchTerm(event.target.value)}
-                            />
+                            <div className="model-filters">
+                                <input
+                                    type="text"
+                                    className="model-search"
+                                    placeholder="Search models or providers..."
+                                    value={searchTerm}
+                                    onChange={(event) => setSearchTerm(event.target.value)}
+                                />
 
-                            <select
-                                className="provider-filter"
-                                value={selectedProvider}
-                                onChange={(event) => setSelectedProvider(event.target.value)}
-                            >
-                                <option value="all">All Providers</option>
+                                <select
+                                    className="provider-filter"
+                                    value={selectedProvider}
+                                    onChange={(event) => setSelectedProvider(event.target.value)}
+                                >
+                                    <option value="all">All Providers</option>
 
-                                {providers.map((provider) => (
-                                    <option key={provider} value={provider}>
-                                        {provider}
-                                    </option>
-                                ))}
-                            </select>
-
+                                    {providers.map((provider) => (
+                                        <option key={provider} value={provider}>
+                                            {provider}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            
                             <p className="model-count">
                                 Showing {filteredModels.length} of {models.length} models
                             </p>
-
                             <ModelTable models={filteredModels} />
                         </div>
                     </>    

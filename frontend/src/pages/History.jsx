@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 function History() {
     const [history, setHistory] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [searchTerm, setSearchTerm] = useState("");
+    const [selectedProvider, setSelectedProvider] = useState("all");
     const [error, setError] = useState("");
 
     useEffect(() => {
@@ -29,6 +31,25 @@ function History() {
         fetchHistory();
     }, []);
 
+    const providers = [
+        ...new Set(history.map((item) => item.aiModel.provider))
+    ];
+
+    const filteredHistory = history.filter((item) => {
+        const search = searchTerm.toLowerCase();
+
+        const matchesSearch =
+            item.aiModel.provider.toLowerCase().includes(search) ||
+            (item.aiModel.name || item.aiModel.modelId).toLowerCase().includes(search) ||
+            item.status.toLowerCase().includes(search);
+
+        const matchesProvider =
+            selectedProvider === "all" ||
+            item.aiModel.provider === selectedProvider;
+
+        return matchesSearch && matchesProvider;
+    });
+
     return (
         <div className="dashboard">
             <header className="dashboard-header">
@@ -40,6 +61,34 @@ function History() {
 
             <section className="dashboard-content">
                 <h2>Recent Model Checks</h2>
+
+                <div className="history-filters">
+                    <input
+                        type="text"
+                        className="model-search"
+                        placeholder="Search history..."
+                        value={searchTerm}
+                        onChange={(event) => setSearchTerm(event.target.value)}
+                    />
+
+                    <select
+                        className="provider-filter"
+                        value={selectedProvider}
+                        onChange={(event) => setSelectedProvider(event.target.value)}
+                    >
+                        <option value="all">All Providers</option>
+
+                        {providers.map((provider) => (
+                            <option key={provider} value={provider}>
+                                {provider}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                <p className="model-count">
+                    Showing {filteredHistory.length} of {history.length} records
+                </p>
 
                 {loading && <p>Loading history...</p>}
 
@@ -59,7 +108,7 @@ function History() {
                             </thead>
 
                             <tbody>
-                                {history.map((item) => (
+                                {filteredHistory.map((item) => (
                                     <tr key={item.id}>
                                         <td>{item.aiModel.provider}</td>
                                         <td>
@@ -83,7 +132,7 @@ function History() {
                             </tbody>
                         </table>
 
-                        {history.length === 0 && (
+                        {filteredHistory.length === 0 && (
                             <p>No history records found.</p>
                         )}
                     </div>
