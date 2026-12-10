@@ -6,7 +6,7 @@ const selectBestModel = require("./selectBestModel");
 
 
 // Communicatie met de verschillende AI-providers
-async function sendToModel(model, prompt) {
+async function sendToModel(model, messages) {
     const { provider, id } = model;
 
     // 1. Gemini
@@ -16,11 +16,10 @@ async function sendToModel(model, prompt) {
         const response = await axios.post(
             `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
             {
-                contents: [
-                    {
-                        parts: [{ text: prompt }]
-                    }
-                ],
+                contents: messages.map(message => ({
+                    role: message.role === "assistant" ? "model" : "user",
+                    parts: [{ text: message.content }]
+                })),
                 generationConfig: {
                     maxOutputTokens: 1000
                 }
@@ -77,12 +76,10 @@ async function sendToModel(model, prompt) {
         config.url,
         {
             model: id,
-            messages: [
-                {
-                    role: "user",
-                    content: prompt
-                }
-            ],
+            messages: messages.map(message => ({
+                role: message.role,
+                content: message.content
+            })),
             max_tokens: 1000
         },
         {
@@ -107,9 +104,20 @@ async function sendToModel(model, prompt) {
 }
 
 // Centrale AI-agent
-async function askAgent(prompt) {
-    if (typeof prompt !== "string" || !prompt.trim()) {
-        throw new Error("Prompt is required");
+async function askAgent(messages) {
+    if (!Array.isArray(messages) || messages.length === 0) {
+        throw new Error("Conversation messages are required");
+    }
+
+    const validMessages = messages.every(message =>
+        message &&
+        ["user", "assistant"].includes(message.role) &&
+        typeof message.content === "string" &&
+        message.content.trim().length > 0
+    );
+
+    if (!validMessages) {
+        throw new Error("Invalid conversation messages");
     }
 
     // Beschikbare gratis modellen ophalen
@@ -139,14 +147,9 @@ async function askAgent(prompt) {
     // Modellen proberen totdat er een geldig antwoord komt
     for (const model of sortedModels) {
         try {
-            console.log(
-                `Trying ${model.provider}: ${model.id}`
-            );
+            console.log(`Trying ${model.provider}: ${model.id}`);
 
-            const answer = await sendToModel(
-                model,
-                prompt.trim()
-            );
+            const answer = await sendToModel(model, messages);
 
             console.log(
                 `Successful response from ${model.provider}: ${model.id}`
@@ -181,5 +184,6 @@ async function askAgent(prompt) {
         `All available models failed: ${JSON.stringify(errors)}`
     );
 }
+
 
 module.exports = askAgent;

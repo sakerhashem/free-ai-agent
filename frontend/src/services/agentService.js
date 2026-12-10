@@ -1,13 +1,13 @@
 
 const API_URL = "http://localhost:5000/api";
 
-export async function askAgent(prompt) {
+export async function askAgent(messages) {
     const response = await fetch(`${API_URL}/agent/ask`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json"
         },
-        body: JSON.stringify({ prompt })
+        body: JSON.stringify({ messages })
     });
 
     const data = await response.json();

@@ -414,16 +414,16 @@ app.get("/api/models/best", async (req, res) => {
 
 app.post("/api/agent/ask", async (req, res) => {
     try {
-        const { prompt } = req.body;
+        const { messages } = req.body;
 
-        if (!prompt || !prompt.trim()) {
+        if (!Array.isArray(messages) || messages.length === 0) {
             return res.status(400).json({
                 success: false,
-                message: "Prompt is required"
+                message: "Conversation messages are required"
             });
         }
 
-        const result = await askAgent(prompt);
+        const result = await askAgent(messages);
 
         res.json({
             success: true,

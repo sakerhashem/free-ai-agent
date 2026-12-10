@@ -1,14 +1,27 @@
 
-import { useState } from "react";
-import { askAgent } from "../services/agentService";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useChat } from "../context/ChatContext";
 
 function Chat() {
     const [prompt, setPrompt] = useState("");
-    const [messages, setMessages] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
+
+    const {
+        messages,
+        loading,
+        error,
+        sendMessage,
+        newChat
+    } = useChat();
+
+    const messagesEndRef = useRef(null);
+
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({
+            behavior: "smooth"
+        });
+    }, [messages, loading]);
 
     async function handleSubmit(event) {
         event.preventDefault();
@@ -17,32 +30,9 @@ function Chat() {
 
         const userMessage = prompt.trim();
 
-        setMessages((previousMessages) => [
-            ...previousMessages,
-            { role: "user", content: userMessage }
-        ]);
-
         setPrompt("");
-        setLoading(true);
-        setError("");
 
-        try {
-            const result = await askAgent(userMessage);
-
-            setMessages((previousMessages) => [
-                ...previousMessages,
-                {
-                    role: "assistant",
-                    content: result.answer,
-                    provider: result.provider,
-                    model: result.model
-                }
-            ]);
-        } catch (error) {
-            setError(error.message);
-        } finally {
-            setLoading(false);
-        }
+        await sendMessage(userMessage);
     }
 
     return (
@@ -52,12 +42,23 @@ function Chat() {
                     <h1>AI Chat</h1>
                     <p>Ask questions and get answers from your AI Agent.</p>
                 </div>
+
+                <button
+                    className="new-chat-button"
+                    onClick={newChat}
+                    disabled={loading || messages.length === 0}
+                >
+                    + New Chat
+                </button>
             </header>
 
             <section className="dashboard-content">
                 <div className="chat-messages">
                     {messages.map((message, index) => (
-                        <div className={`chat-message ${message.role}`} key={index}>
+                        <div
+                            className={`chat-message ${message.role}`}
+                            key={index}
+                        >
                             <strong>
                                 {message.role === "user" ? "You" : "AI Agent"}
                             </strong>
@@ -70,15 +71,22 @@ function Chat() {
 
                             {message.provider && (
                                 <small>
-                                    Provider: {message.provider} | Model: {message.model}
+                                    Provider: {message.provider} |
+                                    Model: {message.model}
                                 </small>
                             )}
                         </div>
                     ))}
 
-                    {loading && <p>AI Agent is thinking...</p>}
+                    {loading && (
+                        <p>AI Agent is thinking...</p>
+                    )}
 
-                    {error && <p className="error-message">{error}</p>}
+                    {error && (
+                        <p className="error-message">{error}</p>
+                    )}
+
+                    <div ref={messagesEndRef} />
                 </div>
 
                 <form className="chat-form" onSubmit={handleSubmit}>
@@ -90,7 +98,10 @@ function Chat() {
                         disabled={loading}
                     />
 
-                    <button type="submit" disabled={loading || !prompt.trim()}>
+                    <button
+                        type="submit"
+                        disabled={loading || !prompt.trim()}
+                    >
                         {loading ? "Sending..." : "Send"}
                     </button>
                 </form>
