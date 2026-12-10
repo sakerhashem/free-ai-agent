@@ -6,6 +6,7 @@ import { useChat } from "../context/ChatContext";
 
 function Chat() {
     const [prompt, setPrompt] = useState("");
+    const [searchConversation, setSearchConversation] = useState("");
 
     const {
         conversations,
@@ -16,7 +17,8 @@ function Chat() {
         sendMessage,
         newChat,
         selectConversation,
-        deleteConversation
+        deleteConversation,
+        renameConversation
     } = useChat();
 
     const messagesEndRef = useRef(null);
@@ -40,12 +42,63 @@ function Chat() {
         await sendMessage(userMessage);
     }
 
+    const filteredConversations = conversations.filter(conversation =>
+        conversation.title
+            .toLowerCase()
+            .includes(searchConversation.toLowerCase())
+    );
+
     function scrollToTop() {
-    chatTopRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-    });
-}
+        chatTopRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+        });
+    }
+
+    function formatConversationDate(conversation) {
+        const date = new Date(
+            conversation.updatedAt || conversation.createdAt
+        );
+
+        const now = new Date();
+
+        const isToday = date.toDateString() === now.toDateString();
+
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
+
+        const isYesterday = date.toDateString() === yesterday.toDateString();
+
+        if (isToday) {
+            return `Vandaag, ${date.toLocaleTimeString("nl-BE", {
+                hour: "2-digit",
+                minute: "2-digit"
+            })}`;
+        }
+
+        if (isYesterday) {
+            return `Gisteren, ${date.toLocaleTimeString("nl-BE", {
+                hour: "2-digit",
+                minute: "2-digit"
+            })}`;
+        }
+
+        return date.toLocaleDateString("nl-BE", {
+            day: "numeric",
+            month: "short"
+        });
+    }
+
+    function handleRename(conversation) {
+        const newTitle = window.prompt(
+            "Enter a new conversation title:",
+            conversation.title
+        );
+
+        if (newTitle === null) return;
+
+        renameConversation(conversation.id, newTitle);
+    }
 
     return (
         <div className="dashboard">
@@ -62,8 +115,16 @@ function Chat() {
 
                     <h3>Chat History</h3>
 
+                    <input
+                        type="text"
+                        className="conversation-search"
+                        placeholder="Search conversations..."
+                        value={searchConversation}
+                        onChange={(event) => setSearchConversation(event.target.value)}
+                    />
+
                     <div className="conversation-list">
-                        {conversations.map(conversation => (
+                        {filteredConversations.map(conversation => (
                             <div
                                 key={conversation.id}
                                 className={`conversation-item ${
@@ -74,7 +135,23 @@ function Chat() {
                                     className="conversation-title"
                                     onClick={() => selectConversation(conversation.id)}
                                 >
-                                    {conversation.title}
+                                    <div className="conversation-details">
+                                        <span className="conversation-title-text">
+                                            {conversation.title}
+                                        </span>
+
+                                        <small className="conversation-date">
+                                            {formatConversationDate(conversation)}
+                                        </small>
+                                    </div>
+                                </button>
+
+                                <button
+                                    className="rename-chat-button"
+                                    onClick={() => handleRename(conversation)}
+                                    title="Rename conversation"
+                                >
+                                    ✎
                                 </button>
 
                                 <button
@@ -88,6 +165,11 @@ function Chat() {
                             </div>
                         ))}
                     </div>
+                    {filteredConversations.length === 0 && (
+                        <p className="no-conversations">
+                            No conversations found.
+                        </p>
+                    )}
                 </aside>
                 
                 <div className="chat-main">

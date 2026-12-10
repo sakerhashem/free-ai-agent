@@ -79,7 +79,28 @@ export function ChatProvider({ children }) {
         setError("");
     }
 
+    function renameConversation(id, newTitle) {
+        const title = newTitle.trim();
+
+        if (!title) return;
+
+        setChatData(previous => ({
+            ...previous,
+            conversations: previous.conversations.map(conversation =>
+                conversation.id === id
+                    ? { ...conversation, title }
+                    : conversation
+            )
+        }));
+    }
+
     function deleteConversation(id) {
+         const confirmed = window.confirm(
+            "Weet je zeker dat je dit gesprek wilt verwijderen?"
+        );
+
+        if (!confirmed) return;
+
         if (loading) return;
 
         setChatData(previous => {
@@ -120,20 +141,31 @@ export function ChatProvider({ children }) {
             { role: "user", content: userMessage }
         ];
 
-        setChatData(previous => ({
-            ...previous,
-            conversations: previous.conversations.map(conversation =>
+        setChatData(previous => {
+            const updatedConversations = previous.conversations.map(conversation =>
                 conversation.id === conversationId
                     ? {
                         ...conversation,
                         title: conversation.messages.length === 0
                             ? userMessage.slice(0, 40)
                             : conversation.title,
-                        messages: updatedMessages
+                        messages: updatedMessages,
+                        updatedAt: new Date().toISOString()
                     }
                     : conversation
-            )
-        }));
+            );
+
+            updatedConversations.sort(
+                (a, b) =>
+                    new Date(b.updatedAt || b.createdAt) -
+                    new Date(a.updatedAt || a.createdAt)
+            );
+
+            return {
+                ...previous,
+                conversations: updatedConversations
+            };
+        });
 
         setLoading(true);
         setError("");
@@ -178,7 +210,8 @@ export function ChatProvider({ children }) {
                 sendMessage,
                 newChat,
                 selectConversation,
-                deleteConversation
+                deleteConversation,
+                renameConversation
             }}
         >
             {children}

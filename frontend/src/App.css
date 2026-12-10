@@ -713,7 +713,7 @@
 .conversation-item.active {
     background: #eff6ff;
 }
-
+/*
 .conversation-title {
     flex: 1;
     min-width: 0;
@@ -727,7 +727,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
+}*/
 
 .delete-chat-button {
     border: none;
@@ -778,13 +778,6 @@
     background: #eff6ff;
 }
 
-/* Conversation title */
-.conversation-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 /* Delete button */
 .delete-chat-button {
     flex-shrink: 0;
@@ -816,4 +809,81 @@
 
 .scroll-top-button:hover {
     background: #1d4ed8;
+}
+
+
+.conversation-title {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    padding: 8px;
+    border: none;
+    background: transparent;
+    text-align: left;
+}
+
+.conversation-details {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.conversation-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #334155;
+    font-size: 13px;
+}
+
+.conversation-date {
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+.rename-chat-button {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #64748b;
+    font-size: 17px;
+    cursor: pointer;
+}
+
+.rename-chat-button:hover {
+    background: #dbeafe;
+    color: #2563eb;
+}
+
+
+.conversation-search {
+    width: 100%;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #172033;
+    font-size: 13px;
+    outline: none;
+}
+
+.conversation-search:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.conversation-search::placeholder {
+    color: #94a3b8;
+}
+
+.no-conversations {
+    color: #94a3b8;
+    font-size: 13px;
+    text-align: center;
+    padding: 12px 4px;
 }
