@@ -7,7 +7,6 @@ async function getBenchmarkRanking(taskType) {
     const categoryBenchmarks = benchmarks.filter(result =>
         result.category === taskType &&
         result.totalTests >= 3 &&
-        result.successfulTests >= 3 &&
         result.averageResponseTime !== null
     );
 
