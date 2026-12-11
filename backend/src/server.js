@@ -24,6 +24,7 @@ const { refreshAvailableModels } = require("./services/modelCache");
 const getFreeModelsWithStatus = require("./services/modelList");
 const getBenchmarkHistory = require("./services/benchmarkHistory");
 const getAggregatedBenchmarks = require("./services/benchmarkAggregation");
+const getBenchmarkRanking = require("./services/benchmarkRanking");
 
 require("dotenv").config();
 
@@ -567,10 +568,39 @@ app.get("/api/benchmarks/trends", async (req, res) => {
     try {
         const trends = await getAggregatedBenchmarks();
 
+        const categories = ["coding", "reasoning", "general"];
+
+        const rankings = await Promise.all(
+            categories.map(category => getBenchmarkRanking(category))
+        );
+
+        const rankingMap = new Map();
+
+        rankings.flat().forEach(ranking => {
+            rankingMap.set(
+                `${ranking.provider}:${ranking.model}:${ranking.category}`,
+                ranking
+            );
+        });
+
+        const enrichedTrends = trends.map(trend => {
+            const ranking = rankingMap.get(
+                `${trend.provider}:${trend.model}:${trend.category}`
+            );
+
+            return {
+                ...trend,
+                reliabilityScore: ranking?.reliabilityScore ?? null,
+                speedScore: ranking?.speedScore ?? null,
+                trendScore: ranking?.trendScore ?? null,
+                overallScore: ranking?.overallScore ?? null
+            };
+        });
+
         res.json({
             success: true,
-            total: trends.length,
-            trends
+            total: enrichedTrends.length,
+            trends: enrichedTrends
         });
 
     } catch (error) {
