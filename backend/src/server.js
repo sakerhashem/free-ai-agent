@@ -22,6 +22,7 @@ const getModelHistory = require("./services/modelHistory");
 const getModelStats = require("./services/modelStats");
 const { refreshAvailableModels } = require("./services/modelCache");
 const getFreeModelsWithStatus = require("./services/modelList");
+const getBenchmarkHistory = require("./services/benchmarkHistory");
 
 require("dotenv").config();
 
@@ -557,6 +558,37 @@ app.get("/api/models/stats", async (req, res) => {
         });
     }
 });
+
+
+// Benchmarkgeschiedenis ophalen
+app.get("/api/benchmarks/history", async (req, res) => {
+    try {
+        const limit = Math.min(
+            Math.max(parseInt(req.query.limit) || 20, 1),
+            100
+        );
+
+        const history = await getBenchmarkHistory(limit);
+
+        res.json({
+            success: true,
+            total: history.length,
+            history
+        });
+
+    } catch (error) {
+        console.error(
+            "Failed to fetch benchmark history:",
+            error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch benchmark history"
+        });
+    }
+});
+
 
 app.post("/api/models/refresh", async (req, res) => {
     try {
