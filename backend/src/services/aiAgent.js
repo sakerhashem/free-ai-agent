@@ -127,6 +127,12 @@ async function askAgent(messages) {
         }
     }
 
+    if (errors.length === 0) {
+        throw new Error(
+            "All available free models are temporarily unavailable. Please try again later."
+        );
+    }
+
     throw new Error(
         `All available models failed: ${JSON.stringify(errors)}`
     );
