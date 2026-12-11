@@ -1,6 +1,6 @@
 
-const getBenchmarkRanking = require("../../src/services/benchmarkRanking")
-const prisma = require("../../src/database/prismaClient")
+const getBenchmarkRanking = require("../../src/services/benchmarkRanking");
+const prisma = require("../../src/database/prismaClient");
 
 async function main() {
     const categories = ["coding", "reasoning", "general"];
@@ -15,7 +15,10 @@ async function main() {
                 rank: index + 1,
                 provider: model.provider,
                 model: model.name,
+                totalTests: model.totalTests,
+                benchmarkRuns: model.benchmarkRuns,
                 successRate: `${model.successRate}%`,
+                reliabilityScore: model.reliabilityScore,
                 responseTime: `${model.averageResponseTime} ms`,
                 speedScore: model.speedScore,
                 overallScore: model.overallScore

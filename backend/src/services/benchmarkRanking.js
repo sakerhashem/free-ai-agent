@@ -23,15 +23,18 @@ async function getBenchmarkRanking(taskType) {
             (fastestResponseTime / result.averageResponseTime) * 100
         );
 
+        const reliabilityScore = result.successRate;
+
         const overallScore = Math.round(
-            result.successRate * 0.7 +
+            reliabilityScore * 0.7 +
             speedScore * 0.3
         );
 
         return {
             ...result,
             speedScore,
-            overallScore
+            overallScore,
+            reliabilityScore: Math.round(reliabilityScore)
         };
     });
 
