@@ -1,5 +1,7 @@
 
-function selectBestModel(models) {
+const getModelScore = require("./modelProfiles");
+
+function selectBestModel(models, taskType = "general") {
     // Alleen gratis en beschikbare modellen
     const availableModels = models.filter(model =>
         model.available === true &&
@@ -10,10 +12,17 @@ function selectBestModel(models) {
         return null;
     }
 
-    // Sorteer op contextlengte, van hoog naar laag
+    // Eerst sorteren op geschiktheid voor de taak,
+    // daarna op contextlengte.
     const sortedModels = availableModels.sort((a, b) => {
-        return (b.contextLength || 0) -
-               (a.contextLength || 0);
+        const scoreDifference =
+            getModelScore(b, taskType) - getModelScore(a, taskType);
+
+        if (scoreDifference !== 0) {
+            return scoreDifference;
+        }
+
+        return (b.contextLength || 0) - (a.contextLength || 0);
     });
 
     return sortedModels[0];

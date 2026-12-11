@@ -3,6 +3,7 @@ const axios = require("axios");
 
 const { getAvailableModels } = require("../services/modelCache");
 const selectBestModel = require("./selectBestModel");
+const classifyTask = require("./taskClassifier");
 
 
 // Communicatie met de verschillende AI-providers
@@ -123,8 +124,12 @@ async function askAgent(messages) {
     // Beschikbare gratis modellen ophalen
     const models = await getAvailableModels();
 
+    const taskType = classifyTask(messages);
+
+    console.log(`Task classified as: ${taskType}`);
+
     // Beste model selecteren
-    const bestModel = selectBestModel(models);
+    const bestModel = selectBestModel(models, taskType);
 
     if (!bestModel) {
         throw new Error("No available free model found");
