@@ -1,6 +1,7 @@
 
 const cron = require("node-cron");
 const { refreshAvailableModels } = require("./modelCache");
+const runBenchmarks = require("./benchmarkRunner");
 
 async function refreshModels() {
     console.log("Model refresh started...");
@@ -19,16 +20,37 @@ async function refreshModels() {
     }
 }
 
+async function runDailyBenchmarks() {
+    console.log("Daily benchmark started...");
+
+    try {
+        await runBenchmarks();
+
+        console.log("Daily benchmark completed.");
+    } catch (error) {
+        console.error(
+            "Daily benchmark failed:",
+            error.message
+        );
+    }
+}
+
 function startModelScheduler() {
-    // Voer direct een eerste controle uit bij het opstarten
+    // Eerste modelcontrole bij het opstarten
     refreshModels();
 
-    // Herhaal de controle iedere 30 minuten
+    // Modelcontrole iedere 30 minuten
     cron.schedule("*/30 * * * *", () => {
         refreshModels();
     });
 
+    // Benchmarks iedere dag om 03:00
+    cron.schedule("0 3 * * *", () => {
+        runDailyBenchmarks();
+    });
+
     console.log("Model scheduler started (every 30 minutes).");
+    console.log("Benchmark scheduler started (daily at 03:00).");
 }
 
 module.exports = startModelScheduler;
