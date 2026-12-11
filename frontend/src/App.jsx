@@ -4,6 +4,7 @@ import Dashboard from "./pages/Dashboard";
 import History from "./pages/History";
 import Chat from "./pages/Chat";
 import { ChatProvider } from "./context/ChatContext";
+import Benchmark from "./pages/Benchmark";
 
 function App() {
     return (
@@ -13,12 +14,14 @@ function App() {
                     <nav className="main-nav">
                         <NavLink to="/" end>Dashboard</NavLink>
                         <NavLink to="/history">Model History</NavLink>
+                        <NavLink to="/benchmark">Benchmark</NavLink>
                         <NavLink to="/chat">AI Chat</NavLink>
                     </nav>
 
                     <Routes>
                         <Route path="/" element={<Dashboard />} />
                         <Route path="/history" element={<History />} />
+                        <Route path="/benchmark" element={<Benchmark />} />
                         <Route path="/chat" element={<Chat />} />
                     </Routes>
                 </div>
