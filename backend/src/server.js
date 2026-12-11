@@ -23,6 +23,7 @@ const getModelStats = require("./services/modelStats");
 const { refreshAvailableModels } = require("./services/modelCache");
 const getFreeModelsWithStatus = require("./services/modelList");
 const getBenchmarkHistory = require("./services/benchmarkHistory");
+const getAggregatedBenchmarks = require("./services/benchmarkAggregation");
 
 require("dotenv").config();
 
@@ -561,6 +562,30 @@ app.get("/api/models/stats", async (req, res) => {
 
 
 // Benchmarkgeschiedenis ophalen
+// Geaggregeerde benchmarktrends ophalen
+app.get("/api/benchmarks/trends", async (req, res) => {
+    try {
+        const trends = await getAggregatedBenchmarks();
+
+        res.json({
+            success: true,
+            total: trends.length,
+            trends
+        });
+
+    } catch (error) {
+        console.error(
+            "Failed to fetch benchmark trends:",
+            error.message
+        );
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch benchmark trends"
+        });
+    }
+});
+
 app.get("/api/benchmarks/history", async (req, res) => {
     try {
         const limit = Math.min(
