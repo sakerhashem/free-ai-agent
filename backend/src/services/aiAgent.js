@@ -1,10 +1,8 @@
 
-
-const { getAvailableModels } = require("../services/modelCache");
-const selectBestModel = require("./selectBestModel");
+const { getAvailableModels } = require("./modelCache");
+const getBenchmarkRanking = require("./benchmarkRanking");
 const classifyTask = require("./taskClassifier");
 const sendToModel = require("./modelClient");
-
 
 // Centrale AI-agent
 async function askAgent(messages) {
@@ -26,28 +24,56 @@ async function askAgent(messages) {
     // Beschikbare gratis modellen ophalen
     const models = await getAvailableModels();
 
+    const availableModels = models.filter(model =>
+        model.available === true &&
+        model.pricingStatus === "free"
+    );
+
     const taskType = classifyTask(messages);
 
     console.log(`Task classified as: ${taskType}`);
 
-    // Beste model selecteren
-    const bestModel = selectBestModel(models, taskType);
+    // Beste model ophalen via historische benchmarkresultaten
+    const ranking = await getBenchmarkRanking(taskType);
 
-    if (!bestModel) {
-        throw new Error("No available free model found");
+    let sortedModels = [];
+
+    if (ranking.length > 0) {
+        console.log("Using historical benchmark ranking");
+
+        // Modellen rangschikken volgens benchmarkresultaten
+        const rankedModels = ranking
+            .map(result =>
+                availableModels.find(model =>
+                    model.provider === result.provider &&
+                    model.id === result.model
+                )
+            )
+            .filter(Boolean);
+
+        const rankedModelIds = new Set(
+            rankedModels.map(model => `${model.provider}:${model.id}`)
+        );
+
+        // Overige beschikbare modellen als fallback toevoegen
+        const remainingModels = availableModels.filter(model =>
+            !rankedModelIds.has(`${model.provider}:${model.id}`)
+        );
+
+        sortedModels = [
+            ...rankedModels,
+            ...remainingModels
+        ];
+
+    } else {
+        console.log("No historical ranking available; using available models");
+
+        sortedModels = availableModels;
     }
 
-    // Beste model eerst, daarna de andere beschikbare modellen
-    const remainingModels = models.filter(
-        model =>
-            model.provider !== bestModel.provider ||
-            model.id !== bestModel.id
-    );
-
-    const sortedModels = [
-        bestModel,
-        ...remainingModels.filter(model => model.available === true)
-    ];
+    if (sortedModels.length === 0) {
+        throw new Error("No available free model found");
+    }
 
     const errors = [];
 
@@ -66,6 +92,7 @@ async function askAgent(messages) {
                 success: true,
                 provider: model.provider,
                 model: model.id,
+                taskType,
                 answer
             };
 
@@ -91,6 +118,5 @@ async function askAgent(messages) {
         `All available models failed: ${JSON.stringify(errors)}`
     );
 }
-
 
 module.exports = askAgent;

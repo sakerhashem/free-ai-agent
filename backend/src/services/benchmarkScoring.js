@@ -1,3 +1,4 @@
+
 function calculateBenchmarkScores(results) {
     const categories = ["coding", "reasoning", "general"];
 
@@ -27,7 +28,6 @@ function calculateBenchmarkScores(results) {
             stats.categories[result.category] = {
                 total: 0,
                 successful: 0,
-                averageResponseTime: 0,
                 totalResponseTime: 0
             };
         }
@@ -42,7 +42,10 @@ function calculateBenchmarkScores(results) {
         }
     }
 
-    for (const stats of Object.values(modelScores)) {
+    const models = Object.values(modelScores);
+
+    // Bereken gemiddelde responstijd per model.
+    for (const stats of models) {
         stats.successRate = Math.round(
             (stats.successfulTests / stats.totalTests) * 100
         );
@@ -72,7 +75,30 @@ function calculateBenchmarkScores(results) {
         delete stats.totalResponseTime;
     }
 
-    return Object.values(modelScores);
+    // Snelheidsscore: snelste model krijgt 100 punten.
+    const responseTimes = models
+        .filter(model => model.averageResponseTime !== null)
+        .map(model => model.averageResponseTime);
+
+    const fastestResponseTime = Math.min(...responseTimes);
+
+    for (const stats of models) {
+        stats.speedScore = stats.averageResponseTime !== null
+            ? Math.round(
+                (fastestResponseTime / stats.averageResponseTime) * 100
+            )
+            : 0;
+
+        // Gecombineerde score: 70% betrouwbaarheid, 30% snelheid.
+        stats.overallScore = Math.round(
+            stats.successRate * 0.7 +
+            stats.speedScore * 0.3
+        );
+    }
+
+    return models.sort(
+        (a, b) => b.overallScore - a.overallScore
+    );
 }
 
 module.exports = calculateBenchmarkScores;
