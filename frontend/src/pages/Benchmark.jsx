@@ -5,6 +5,7 @@ function Benchmark() {
     const [history, setHistory] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [trends, setTrends] = useState([]);
 
     useEffect(() => {
         async function fetchBenchmarkHistory() {
@@ -20,6 +21,18 @@ function Benchmark() {
                 const data = await response.json();
 
                 setHistory(data.history || []);
+
+                const trendsResponse = await fetch(
+                    "http://localhost:5000/api/benchmarks/trends"
+                );
+
+                if (!trendsResponse.ok) {
+                    throw new Error("Failed to fetch benchmark trends");
+                }
+
+                const trendsData = await trendsResponse.json();
+
+                setTrends(trendsData.trends || []);
 
             } catch (error) {
                 setError(error.message);
@@ -69,6 +82,49 @@ function Benchmark() {
                         {history.reduce((total, run) => total + run.failedTests, 0)}
                     </p>
                 </div>
+            </div>
+
+            <div className="benchmark-trends">
+                <h2>Model Performance Trends</h2>
+
+                {trends.length === 0 ? (
+                    <p>No benchmark trends available.</p>
+                ) : (
+                    <div className="benchmark-results">
+                        {trends.map((trend) => (
+                            <div
+                                className="benchmark-result"
+                                key={`${trend.provider}-${trend.model}-${trend.category}`}
+                            >
+                                <h4>
+                                    {trend.provider} – {trend.name}
+                                </h4>
+
+                                <p>Category: {trend.category}</p>
+
+                                <p>
+                                    Success rate: {trend.successRate}%
+                                </p>
+
+                                <p>
+                                    Weighted success rate: {trend.weightedSuccessRate}%
+                                </p>
+
+                                <p>
+                                    Average response time: {trend.averageResponseTime} ms
+                                </p>
+
+                                <p>
+                                    Benchmark runs: {trend.benchmarkRuns}
+                                </p>
+
+                                <p>
+                                    Trend: {trend.successTrend.replace("_", " ")}
+                                </p>
+                            </div>
+                        ))}
+                    </div>
+                )}
             </div>
 
             <div className="benchmark-history">
