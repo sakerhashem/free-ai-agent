@@ -100,7 +100,9 @@ function Benchmark() {
                                     <p>Response time: {result.responseTime} ms</p>
 
                                     {result.error && (
-                                        <p>Error: {result.error}</p>
+                                        <p className="benchmark-error">
+                                            Error: {result.error}
+                                        </p>
                                     )}
                                 </div>
                             ))}
