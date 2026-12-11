@@ -879,6 +879,39 @@
     line-height: 1.5;
 }
 
+/* Benchmark trend indicators */
+
+.benchmark-trend {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.benchmark-trend.improving {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.benchmark-trend.stable {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.benchmark-trend.declining {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.benchmark-trend.insufficient-data {
+    background: #f1f5f9;
+    color: #475569;
+}
+
 
 /* Benchmark responsive layout */
 

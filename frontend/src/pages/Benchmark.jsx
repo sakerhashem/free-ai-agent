@@ -119,7 +119,17 @@ function Benchmark() {
                                 </p>
 
                                 <p>
-                                    Trend: {trend.successTrend.replace("_", " ")}
+                                    Trend:{" "}
+                                    <span
+                                        className={`benchmark-trend ${
+                                            trend.successTrend.replace("_", "-")
+                                        }`}
+                                    >
+                                        {trend.successTrend === "improving" && "↑ "}
+                                        {trend.successTrend === "declining" && "↓ "}
+                                        {trend.successTrend === "stable" && "→ "}
+                                        {trend.successTrend.replace("_", " ")}
+                                    </span>
                                 </p>
                             </div>
                         ))}
