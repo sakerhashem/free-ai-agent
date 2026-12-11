@@ -23,7 +23,7 @@ async function getBenchmarkRanking(taskType) {
             (fastestResponseTime / result.averageResponseTime) * 100
         );
 
-        const reliabilityScore = result.successRate;
+        const reliabilityScore = result.weightedSuccessRate;
 
         const overallScore = Math.round(
             reliabilityScore * 0.7 +

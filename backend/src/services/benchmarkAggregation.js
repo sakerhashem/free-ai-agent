@@ -30,6 +30,14 @@ async function getAggregatedBenchmarks(limit = 30) {
     const aggregated = {};
 
     for (const run of runs) {
+        const ageInDays = Math.max(
+            0,
+            (Date.now() - new Date(run.completedAt).getTime()) /
+            (1000 * 60 * 60 * 24)
+        );
+
+        const recencyWeight = 1 / (1 + ageInDays / 7);
+
         for (const result of run.results) {
             const key = `${result.aiModel.provider}:${result.aiModel.modelId}:${result.category}`;
 
@@ -42,7 +50,9 @@ async function getAggregatedBenchmarks(limit = 30) {
                     totalTests: 0,
                     successfulTests: 0,
                     totalResponseTime: 0,
-                    runs: new Set()
+                    runs: new Set(),
+                    weightedTests: 0,
+                    weightedSuccessfulTests: 0
                 };
             }
 
@@ -51,9 +61,13 @@ async function getAggregatedBenchmarks(limit = 30) {
             stats.totalTests++;
             stats.runs.add(run.id);
 
+            stats.weightedTests += recencyWeight;
+
             if (result.success) {
                 stats.successfulTests++;
                 stats.totalResponseTime += result.responseTime;
+
+                stats.weightedSuccessfulTests += recencyWeight;
             }
         }
     }
@@ -67,6 +81,9 @@ async function getAggregatedBenchmarks(limit = 30) {
         successfulTests: stats.successfulTests,
         successRate: Math.round(
             (stats.successfulTests / stats.totalTests) * 100
+        ),
+        weightedSuccessRate: Math.round(
+            (stats.weightedSuccessfulTests / stats.weightedTests) * 100
         ),
         averageResponseTime: stats.successfulTests > 0
             ? Math.round(
