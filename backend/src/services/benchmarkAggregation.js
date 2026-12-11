@@ -1,7 +1,7 @@
 
 const prisma = require("../database/prismaClient");
 
-async function getAggregatedBenchmarks(limit = 10) {
+async function getAggregatedBenchmarks(limit = 30) {
     const runs = await prisma.benchmarkRun.findMany({
         where: {
             completedAt: {
