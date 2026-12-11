@@ -1,6 +1,39 @@
 
 const prisma = require("../database/prismaClient");
 
+function calculateSuccessTrend(history) {
+    if (history.length < 4) {
+        return "insufficient_data";
+    }
+
+    const chronologicalHistory = [...history].sort(
+        (a, b) => new Date(a.completedAt) - new Date(b.completedAt)
+    );
+
+    const midpoint = Math.floor(chronologicalHistory.length / 2);
+
+    const olderResults = chronologicalHistory.slice(0, midpoint);
+    const recentResults = chronologicalHistory.slice(midpoint);
+
+    const calculateRate = results =>
+        results.filter(result => result.success).length / results.length * 100;
+
+    const olderRate = calculateRate(olderResults);
+    const recentRate = calculateRate(recentResults);
+
+    const difference = recentRate - olderRate;
+
+    if (difference >= 5) {
+        return "improving";
+    }
+
+    if (difference <= -5) {
+        return "declining";
+    }
+
+    return "stable";
+}
+
 async function getAggregatedBenchmarks(limit = 30) {
     const runs = await prisma.benchmarkRun.findMany({
         where: {
@@ -52,7 +85,8 @@ async function getAggregatedBenchmarks(limit = 30) {
                     totalResponseTime: 0,
                     runs: new Set(),
                     weightedTests: 0,
-                    weightedSuccessfulTests: 0
+                    weightedSuccessfulTests: 0,
+                    history: []
                 };
             }
 
@@ -60,6 +94,11 @@ async function getAggregatedBenchmarks(limit = 30) {
 
             stats.totalTests++;
             stats.runs.add(run.id);
+            stats.history.push({
+                completedAt: run.completedAt,
+                success: result.success,
+                responseTime: result.responseTime
+            });
 
             stats.weightedTests += recencyWeight;
 
@@ -85,6 +124,7 @@ async function getAggregatedBenchmarks(limit = 30) {
         weightedSuccessRate: Math.round(
             (stats.weightedSuccessfulTests / stats.weightedTests) * 100
         ),
+        successTrend: calculateSuccessTrend(stats.history),
         averageResponseTime: stats.successfulTests > 0
             ? Math.round(
                 stats.totalResponseTime / stats.successfulTests
