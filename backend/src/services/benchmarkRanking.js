@@ -25,16 +25,27 @@ async function getBenchmarkRanking(taskType) {
 
         const reliabilityScore = result.weightedSuccessRate;
 
+        const trendScores = {
+            improving: 100,
+            stable: 75,
+            insufficient_data: 75,
+            declining: 50
+        };
+
+        const trendScore = trendScores[result.successTrend] ?? 75;
+
         const overallScore = Math.round(
-            reliabilityScore * 0.7 +
-            speedScore * 0.3
+            reliabilityScore * 0.65 +
+            speedScore * 0.30 +
+            trendScore * 0.05
         );
 
         return {
             ...result,
             speedScore,
             overallScore,
-            reliabilityScore: Math.round(reliabilityScore)
+            reliabilityScore: Math.round(reliabilityScore),
+            trendScore
         };
     });
 
