@@ -3,6 +3,7 @@ const { getAvailableModels } = require("./modelCache");
 const getBenchmarkRanking = require("./benchmarkRanking");
 const classifyTask = require("./taskClassifier");
 const sendToModel = require("./modelClient");
+const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
 
 // Centrale AI-agent
 async function askAgent(messages) {
@@ -79,10 +80,20 @@ async function askAgent(messages) {
 
     // Modellen proberen totdat er een geldig antwoord komt
     for (const model of sortedModels) {
+        if (isModelInCooldown(model)) {
+            console.log(
+                `Skipping model in cooldown: ${model.provider}: ${model.id}`
+            );
+
+            continue;
+        }
+
         try {
             console.log(`Trying ${model.provider}: ${model.id}`);
 
             const answer = await sendToModel(model, messages);
+
+            clearModelCooldown(model);
 
             console.log(
                 `Successful response from ${model.provider}: ${model.id}`
@@ -105,6 +116,8 @@ async function askAgent(messages) {
                 `Model failed (${model.provider}):`,
                 errorMessage
             );
+
+            markModelFailure(model, error);
 
             errors.push({
                 provider: model.provider,
