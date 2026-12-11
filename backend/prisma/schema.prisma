@@ -27,6 +27,7 @@ model AIModel {
   pricingStatus String?
 
   checks        ModelCheck[]
+  benchmarkResults BenchmarkResult[]
 
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
@@ -48,6 +49,39 @@ model ModelCheck {
 
   @@index([aiModelId, checkedAt])
   @@index([available])
+}
+
+model BenchmarkRun {
+  id              String   @id @default(uuid())
+  startedAt       DateTime @default(now())
+  completedAt     DateTime?
+  totalTests      Int      @default(0)
+  successfulTests Int      @default(0)
+  failedTests     Int      @default(0)
+
+  results         BenchmarkResult[]
+
+  createdAt       DateTime @default(now())
+
+  @@index([startedAt])
+}
+
+model BenchmarkResult {
+  id              String   @id @default(uuid())
+  benchmarkRunId  String
+  aiModelId       String
+  category        String
+  success         Boolean
+  responseTime    Int
+  error           String?
+
+  benchmarkRun    BenchmarkRun @relation(fields: [benchmarkRunId], references: [id], onDelete: Cascade)
+  aiModel         AIModel      @relation(fields: [aiModelId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+
+  @@index([benchmarkRunId, category])
+  @@index([aiModelId, createdAt])
 }
 
 

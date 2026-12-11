@@ -2,6 +2,7 @@
 const { getAvailableModels } = require("./modelCache");
 const benchmarkModel = require("./benchmarkService");
 const calculateBenchmarkScores = require("./benchmarkScoring");
+const saveBenchmarkResults = require("./benchmarkPersistence");
 
 // Onze benchmarkopdrachten
 const testCases = [
@@ -84,6 +85,12 @@ async function runBenchmarks() {
 
     console.log("\nBenchmark scores:");
     console.dir(scores, { depth: null });
+    
+    // Save benchmark results to PostgreSQL
+    const benchmarkRun = await saveBenchmarkResults(results);
+
+    console.log("\nBenchmark results saved to PostgreSQL.");
+    console.log(`Benchmark Run ID: ${benchmarkRun.id}`);
 
     return {
         results,
