@@ -3,7 +3,6 @@ const prisma = require("../database/prismaClient");
 
 async function saveBenchmarkResults(results) {
     return prisma.$transaction(async (transaction) => {
-        // Zoek of maak eerst de database-records van de gebruikte modellen.
         const benchmarkRun = await transaction.benchmarkRun.create({
             data: {
                 totalTests: results.length,
@@ -44,4 +43,18 @@ async function saveBenchmarkResults(results) {
     });
 }
 
-module.exports = saveBenchmarkResults;
+async function completeBenchmarkRun(runId) {
+    return prisma.benchmarkRun.update({
+        where: {
+            id: runId
+        },
+        data: {
+            completedAt: new Date()
+        }
+    });
+}
+
+module.exports = {
+    saveBenchmarkResults,
+    completeBenchmarkRun
+};
