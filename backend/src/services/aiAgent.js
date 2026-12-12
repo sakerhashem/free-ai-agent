@@ -6,6 +6,7 @@ const classifyTask = require("./taskClassifier");
 const sendToModel = require("./modelClient");
 const selectModels = require("./modelSelection");
 const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
+const { logger } = require("./logger");
 
 // Centrale AI-agent
 async function askAgent(messages) {
@@ -34,7 +35,7 @@ async function askAgent(messages) {
 
     const taskType = classifyTask(messages);
 
-    console.log(`Task classified as: ${taskType}`);
+    logger.info("Task classified", { taskType });
 
     // Beste model ophalen via historische benchmarkresultaten
     const benchmarks = await getAggregatedBenchmarks();
@@ -51,7 +52,7 @@ async function askAgent(messages) {
         taskType
     });
 
-    console.log("Model selection:", selectionStats);
+    logger.debug("Model selection completed", { selectionStats });
 
     if (sortedModels.length === 0) {
         throw new Error("No available free model found");
@@ -62,23 +63,18 @@ async function askAgent(messages) {
     // Modellen proberen totdat er een geldig antwoord komt
     for (const model of sortedModels) {
         if (isModelInCooldown(model)) {
-            console.log(
-                `Skipping model in cooldown: ${model.provider}: ${model.id}`
-            );
-
+            logger.debug("Skipping model in cooldown", { provider: model.provider, model: model.id });
             continue;
         }
 
         try {
-            console.log(`Trying ${model.provider}: ${model.id}`);
+            logger.info("Trying model", { provider: model.provider, model: model.id });
 
             const answer = await sendToModel(model, messages);
 
             clearModelCooldown(model);
 
-            console.log(
-                `Successful response from ${model.provider}: ${model.id}`
-            );
+            logger.info("Model response succeeded", { provider: model.provider, model: model.id });
 
             return {
                 success: true,
@@ -93,10 +89,7 @@ async function askAgent(messages) {
                 error.response?.data?.error?.message ||
                 error.message;
 
-            console.error(
-                `Model failed (${model.provider}):`,
-                errorMessage
-            );
+            logger.error("Model request failed", { provider: model.provider, model: model.id, error });
 
             markModelFailure(model, error);
 

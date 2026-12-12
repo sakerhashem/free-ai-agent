@@ -1,56 +1,49 @@
-
 const cron = require("node-cron");
 const { refreshAvailableModels } = require("./modelCache");
 const runBenchmarks = require("./benchmarkRunner");
+const { logger } = require("./logger");
 
 async function refreshModels() {
-    console.log("Model refresh started...");
+    logger.info("Model refresh started");
 
     try {
         const models = await refreshAvailableModels();
 
-        console.log(
-            `Model refresh completed: ${models.length} models checked`
-        );
+        logger.info("Model refresh completed", {
+            modelsChecked: models.length
+        });
     } catch (error) {
-        console.error(
-            "Model refresh failed:",
-            error.message
-        );
+        logger.error("Model refresh failed", { error });
     }
 }
 
 async function runDailyBenchmarks() {
-    console.log("Daily benchmark started...");
+    logger.info("Daily benchmark started");
 
     try {
         await runBenchmarks();
 
-        console.log("Daily benchmark completed.");
+        logger.info("Daily benchmark completed");
     } catch (error) {
-        console.error(
-            "Daily benchmark failed:",
-            error.message
-        );
+        logger.error("Daily benchmark failed", { error });
     }
 }
 
 function startModelScheduler() {
-    // Eerste modelcontrole bij het opstarten
     refreshModels();
 
-    // Modelcontrole iedere 30 minuten
     cron.schedule("*/30 * * * *", () => {
         refreshModels();
     });
 
-    // Benchmarks iedere dag om 03:00
     cron.schedule("0 3 * * *", () => {
         runDailyBenchmarks();
     });
 
-    console.log("Model scheduler started (every 30 minutes).");
-    console.log("Benchmark scheduler started (daily at 03:00).");
+    logger.info("Model scheduler started", {
+        refreshIntervalMinutes: 30,
+        benchmarkSchedule: "Daily at 03:00"
+    });
 }
 
 module.exports = startModelScheduler;

@@ -2,9 +2,12 @@
 const { getAvailableModels } = require("./modelCache");
 const benchmarkModel = require("./benchmarkService");
 const calculateBenchmarkScores = require("./benchmarkScoring");
-const { saveBenchmarkResults, completeBenchmarkRun } = require("./benchmarkPersistence");
+const {
+    saveBenchmarkResults,
+    completeBenchmarkRun
+} = require("./benchmarkPersistence");
+const { logger } = require("./logger");
 
-// Onze benchmarkopdrachten
 const testCases = [
     {
         category: "coding",
@@ -24,7 +27,7 @@ let isBenchmarkRunning = false;
 
 async function runBenchmarks() {
     if (isBenchmarkRunning) {
-        console.log("Benchmark already running. Skipping this request.");
+        logger.warn("Benchmark already running; skipping request");
         return null;
     }
 
@@ -33,41 +36,48 @@ async function runBenchmarks() {
     try {
         const models = await getAvailableModels();
 
-        const availableModels = models.filter(model =>
-            model.available === true &&
-            model.pricingStatus === "free" &&
-            model.id !== "google/lyria-3-pro-preview"
+        const availableModels = models.filter(
+            model =>
+                model.available === true &&
+                model.pricingStatus === "free" &&
+                model.id !== "google/lyria-3-pro-preview"
         );
 
-        console.log(`Starting benchmarks for ${availableModels.length} models...`);
+        logger.info("Starting benchmarks", {
+            modelCount: availableModels.length
+        });
 
         const results = [];
 
         for (const model of availableModels) {
-            console.log(`\nBenchmarking ${model.provider}: ${model.id}`);
+            logger.info("Benchmarking model", {
+                provider: model.provider,
+                model: model.id
+            });
 
             for (const testCase of testCases) {
                 const result = await benchmarkModel(model, testCase);
 
                 results.push(result);
 
-                console.log({
+                logger.info("Benchmark test completed", {
                     model: result.model,
                     category: result.category,
                     success: result.success,
-                    responseTime: result.responseTime,
-                    error: result.error || null
+                    responseTime: result.responseTime
                 });
             }
         }
 
-        console.log("\nBenchmark completed.");
-        console.log(`Total tests: ${results.length}`);
-        console.log(`Successful: ${results.filter(result => result.success).length}`);
-        console.log(`Failed: ${results.filter(result => !result.success).length}`);
+        const successfulResults = results.filter(
+            result => result.success
+        );
 
-        // Gemiddelde responstijd per model
-        const successfulResults = results.filter(result => result.success);
+        logger.info("Benchmark completed", {
+            total: results.length,
+            successful: successfulResults.length,
+            failed: results.length - successfulResults.length
+        });
 
         const modelStats = {};
 
@@ -83,33 +93,37 @@ async function runBenchmarks() {
             modelStats[result.model].count++;
         }
 
-        console.log("\nAverage response time per model:");
-
         for (const [model, stats] of Object.entries(modelStats)) {
-            const average = Math.round(stats.totalTime / stats.count);
+            const average = Math.round(
+                stats.totalTime / stats.count
+            );
 
-            console.log(`${model}: ${average} ms`);
+            logger.info("Average model response time", {
+                model,
+                averageResponseTime: average
+            });
         }
 
         const scores = calculateBenchmarkScores(results);
 
-        console.log("\nBenchmark scores:");
-        console.dir(scores, { depth: null });
+        logger.info("Benchmark scores calculated", {
+            scores
+        });
 
-        // Save benchmark results to PostgreSQL
         const benchmarkRun = await saveBenchmarkResults(results);
 
         await completeBenchmarkRun(benchmarkRun.id);
 
-        console.log("\nBenchmark results saved to PostgreSQL.");
-        console.log(`Benchmark Run ID: ${benchmarkRun.id}`);
-        console.log("Benchmark run completed successfully.");
+        logger.info("Benchmark results saved to PostgreSQL", {
+            benchmarkRunId: benchmarkRun.id
+        });
+
+        logger.info("Benchmark run completed successfully");
 
         return {
             results,
             scores
         };
-
     } finally {
         isBenchmarkRunning = false;
     }

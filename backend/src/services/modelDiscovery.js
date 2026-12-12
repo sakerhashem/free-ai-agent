@@ -4,6 +4,7 @@ const getGroqModels = require("../providers/groqModels");
 const getOpenRouterModels = require("../providers/openrouterModels");
 const getNvidiaModels = require("../providers/nvidiaModels");
 const getProviderPricingStatus = require("./providerPricing");
+const { logger } = require("./logger");
 
 
 function getPricingStatus(pricing) {
@@ -82,10 +83,10 @@ async function getAllModels() {
                 });
             });
         } else {
-            console.error(
-                `${providerName} model discovery failed:`,
-                result.reason.message
-            );
+            logger.error("Provider model discovery failed", {
+                provider: providerName,
+                error: result.reason
+            });
         }
     });
 

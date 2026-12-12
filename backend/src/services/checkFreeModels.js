@@ -2,6 +2,7 @@
 const getAllModels = require("./modelDiscovery");
 const filterFreeModels = require("./freeModelFilter");
 const checkModelHealth = require("./modelHealthCheck");
+const { logger } = require("./logger");
 
 const CONCURRENCY_LIMIT = 3;
 
@@ -21,9 +22,10 @@ async function checkFreeModels() {
             i + CONCURRENCY_LIMIT
         );
 
-        console.log(
-            `Checking models ${i + 1} to ${i + batch.length}...`
-        );
+        logger.info("Checking model batch", {
+            start: i + 1,
+            end: i + batch.length
+        });
 
         const batchResults = await Promise.all(
             batch.map(async (model) => {

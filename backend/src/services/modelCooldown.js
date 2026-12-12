@@ -1,3 +1,4 @@
+const { logger } = require("./logger");
 
 const cooldowns = new Map();
 
@@ -40,9 +41,10 @@ function markModelFailure(model, error, cooldownDuration = COOLDOWN_DURATION) {
 
     cooldowns.set(key, expiresAt);
 
-    console.log(
-        `Model temporarily blocked: ${key} (${Math.round(cooldownDuration / 1000)} seconds)`
-    );
+    logger.warn("Model temporarily blocked", {
+        model: key,
+        cooldownSeconds: Math.round(cooldownDuration / 1000)
+    });
 }
 
 function isModelInCooldown(model) {

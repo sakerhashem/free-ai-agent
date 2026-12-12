@@ -25,6 +25,7 @@ const getFreeModelsWithStatus = require("./services/modelList");
 const getBenchmarkHistory = require("./services/benchmarkHistory");
 const getAggregatedBenchmarks = require("./services/benchmarkAggregation");
 const getBenchmarkRanking = require("./services/benchmarkRanking");
+const { logger } = require("./services/logger");
 
 require("dotenv").config();
 
@@ -34,6 +35,21 @@ const app = express();
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+app.use((req, res, next) => {
+    const startTime = Date.now();
+
+    res.on("finish", () => {
+        logger.info("HTTP request completed", {
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            durationMs: Date.now() - startTime
+        });
+    });
+
+    next();
+});
 
 // Test route
 app.get("/", (req, res) => {
@@ -76,7 +92,7 @@ app.post("/api/ai/gemini", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Gemini error:", error.response?.data || error.message);
+        logger.error("Gemini error", { error });
 
         res.status(500).json({
             success: false,
@@ -97,10 +113,7 @@ app.get("/api/models/gemini", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Gemini models error:",
-            error.response?.data || error.message
-        );
+        logger.error("Gemini models error", { error });
 
         res.status(500).json({
             success: false,
@@ -130,7 +143,7 @@ app.post("/api/ai/groq", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Groq error:", error.response?.data || error.message);
+        logger.error("Groq error", { error });
 
         res.status(500).json({
             success: false,
@@ -151,10 +164,7 @@ app.get("/api/models/groq", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Groq models error:",
-            error.response?.data || error.message
-        );
+        logger.error("Groq models error", { error });
 
         res.status(500).json({
             success: false,
@@ -184,10 +194,7 @@ app.post("/api/ai/openrouter", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "OpenRouter error:",
-            error.response?.data || error.message
-        );
+        logger.error("OpenRouter error", { error });
 
         res.status(500).json({
             success: false,
@@ -208,10 +215,7 @@ app.get("/api/models/openrouter", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "OpenRouter models error:",
-            error.response?.data || error.message
-        );
+        logger.error("OpenRouter models error", { error });
 
         res.status(500).json({
             success: false,
@@ -240,10 +244,7 @@ app.post("/api/ai/nvidia", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "NVIDIA error:",
-            error.response?.data || error.message
-        );
+        logger.error("NVIDIA error", { error });
 
         res.status(500).json({
             success: false,
@@ -264,10 +265,7 @@ app.get("/api/models/nvidia", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "NVIDIA models error:",
-            error.response?.data || error.message
-        );
+        logger.error("NVIDIA models error", { error });
 
         res.status(500).json({
             success: false,
@@ -292,7 +290,7 @@ app.get("/api/models", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Model discovery error:", error.message);
+        logger.error("Model discovery error", { error });
 
         res.status(500).json({
             success: false,
@@ -317,7 +315,7 @@ app.get("/api/models/free", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Free models error:", error.message);
+        logger.error("Free models error", { error });
 
         res.status(500).json({
             success: false,
@@ -345,7 +343,7 @@ app.post("/api/models/health", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Health check error:", error.message);
+        logger.error("Health check error", { error });
 
         res.status(500).json({
             success: false,
@@ -371,10 +369,7 @@ app.get("/api/models/check-free", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Free models check error:",
-            error.message
-        );
+        logger.error("Free models check error", { error });
 
         res.status(500).json({
             success: false,
@@ -403,10 +398,7 @@ app.get("/api/models/best", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Best model selection error:",
-            error.message
-        );
+        logger.error("Best model selection error", { error });
 
         res.status(500).json({
             success: false,
@@ -436,10 +428,7 @@ app.post("/api/agent/ask", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "AI Agent error:",
-            error.response?.data || error.message
-        );
+        logger.error("AI Agent error", { error });
 
         res.status(500).json({
             success: false,
@@ -462,7 +451,7 @@ app.get("/api/models/statistics", async (req, res) => {
             statistics
         });
     } catch (error) {
-        console.error("Model statistics error:", error.message);
+        logger.error("Model statistics error", { error });
 
         res.status(500).json({
             success: false,
@@ -506,7 +495,7 @@ app.get("/api/models/test-health", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Health test error:", error.message);
+        logger.error("Health test error", { error });
 
         res.status(500).json({
             success: false,
@@ -532,7 +521,7 @@ app.get("/api/models/history", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Failed to fetch model history:", error.message);
+        logger.error("Failed to fetch model history", { error });
 
         res.status(500).json({
             success: false,
@@ -552,7 +541,7 @@ app.get("/api/models/stats", async (req, res) => {
         });
 
     } catch (error) {
-        console.error("Failed to fetch model stats:", error.message);
+        logger.error("Failed to fetch model stats", { error });
 
         res.status(500).json({
             success: false,
@@ -605,10 +594,7 @@ app.get("/api/benchmarks/trends", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Failed to fetch benchmark trends:",
-            error.message
-        );
+        logger.error("Failed to fetch benchmark trends", { error });
 
         res.status(500).json({
             success: false,
@@ -633,10 +619,7 @@ app.get("/api/benchmarks/history", async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Failed to fetch benchmark history:",
-            error.message
-        );
+        logger.error("Failed to fetch benchmark history", { error });
 
         res.status(500).json({
             success: false,
@@ -666,7 +649,9 @@ app.post("/api/models/refresh", async (req, res) => {
 
 
 app.listen(PORT, () => {
-    console.log(`Free AI Agent running on http://localhost:${PORT}`);
+    logger.info("Free AI Agent server started", {
+        port: PORT
+    });
 
     startModelScheduler();
 });
