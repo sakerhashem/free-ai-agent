@@ -58,6 +58,9 @@ model BenchmarkRun {
   totalTests      Int      @default(0)
   successfulTests Int      @default(0)
   failedTests     Int      @default(0)
+  status          String   @default("running")
+  durationMs      Int?
+  error           String?
 
   results         BenchmarkResult[]
 

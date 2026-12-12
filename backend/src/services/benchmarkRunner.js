@@ -1,11 +1,8 @@
 
-const { getAvailableModels } = require("./modelCache");
-const benchmarkModel = require("./benchmarkService");
-const calculateBenchmarkScores = require("./benchmarkScoring");
-const {
-    saveBenchmarkResults,
-    completeBenchmarkRun
-} = require("./benchmarkPersistence");
+const modelCache = require("./modelCache");
+const benchmarkService = require("./benchmarkService");
+const benchmarkScoring = require("./benchmarkScoring");
+const benchmarkPersistence = require("./benchmarkPersistence");
 const { logger } = require("./logger");
 
 const testCases = [
@@ -23,110 +20,163 @@ const testCases = [
     }
 ];
 
-let isBenchmarkRunning = false;
+function createBenchmarkRunner(dependencies = {}) {
+    const getAvailableModels =
+        dependencies.getAvailableModels || modelCache.getAvailableModels;
 
-async function runBenchmarks() {
-    if (isBenchmarkRunning) {
-        logger.warn("Benchmark already running; skipping request");
-        return null;
-    }
+    const benchmarkModel =
+        dependencies.benchmarkModel || benchmarkService;
 
-    isBenchmarkRunning = true;
+    const calculateBenchmarkScores =
+        dependencies.calculateBenchmarkScores || benchmarkScoring;
 
-    try {
-        const models = await getAvailableModels();
+    const {
+        startBenchmarkRun,
+        saveBenchmarkResults,
+        completeBenchmarkRun,
+        failBenchmarkRun
+    } = dependencies.persistence || benchmarkPersistence;
 
-        const availableModels = models.filter(
-            model =>
-                model.available === true &&
-                model.pricingStatus === "free" &&
-                model.id !== "google/lyria-3-pro-preview"
-        );
+    const log = dependencies.logger || logger;
 
-        logger.info("Starting benchmarks", {
-            modelCount: availableModels.length
-        });
+    let isBenchmarkRunning = false;
 
-        const results = [];
+    async function runBenchmarks() {
+        if (isBenchmarkRunning) {
+            log.warn("Benchmark already running; skipping request");
+            return null;
+        }
 
-        for (const model of availableModels) {
-            logger.info("Benchmarking model", {
-                provider: model.provider,
-                model: model.id
+        isBenchmarkRunning = true;
+
+        let benchmarkRun = null;
+
+        try {
+            benchmarkRun = await startBenchmarkRun();
+
+            log.info("Benchmark run started", {
+                benchmarkRunId: benchmarkRun.id
             });
 
-            for (const testCase of testCases) {
-                const result = await benchmarkModel(model, testCase);
+            const models = await getAvailableModels();
 
-                results.push(result);
-
-                logger.info("Benchmark test completed", {
-                    model: result.model,
-                    category: result.category,
-                    success: result.success,
-                    responseTime: result.responseTime
-                });
-            }
-        }
-
-        const successfulResults = results.filter(
-            result => result.success
-        );
-
-        logger.info("Benchmark completed", {
-            total: results.length,
-            successful: successfulResults.length,
-            failed: results.length - successfulResults.length
-        });
-
-        const modelStats = {};
-
-        for (const result of successfulResults) {
-            if (!modelStats[result.model]) {
-                modelStats[result.model] = {
-                    totalTime: 0,
-                    count: 0
-                };
-            }
-
-            modelStats[result.model].totalTime += result.responseTime;
-            modelStats[result.model].count++;
-        }
-
-        for (const [model, stats] of Object.entries(modelStats)) {
-            const average = Math.round(
-                stats.totalTime / stats.count
+            const availableModels = models.filter(
+                model =>
+                    model.available === true &&
+                    model.pricingStatus === "free" &&
+                    model.id !== "google/lyria-3-pro-preview"
             );
 
-            logger.info("Average model response time", {
-                model,
-                averageResponseTime: average
+            log.info("Starting benchmarks", {
+                modelCount: availableModels.length,
+                benchmarkRunId: benchmarkRun.id
             });
+
+            const results = [];
+
+            for (const model of availableModels) {
+                log.info("Benchmarking model", {
+                    provider: model.provider,
+                    model: model.id
+                });
+
+                for (const testCase of testCases) {
+                    const result = await benchmarkModel(model, testCase);
+                    results.push(result);
+
+                    log.info("Benchmark test completed", {
+                        model: result.model,
+                        category: result.category,
+                        success: result.success,
+                        responseTime: result.responseTime
+                    });
+                }
+            }
+
+            const successfulResults = results.filter(
+                result => result.success
+            );
+
+            log.info("Benchmark completed", {
+                total: results.length,
+                successful: successfulResults.length,
+                failed: results.length - successfulResults.length
+            });
+
+            const modelStats = {};
+
+            for (const result of successfulResults) {
+                if (!modelStats[result.model]) {
+                    modelStats[result.model] = {
+                        totalTime: 0,
+                        count: 0
+                    };
+                }
+
+                modelStats[result.model].totalTime += result.responseTime;
+                modelStats[result.model].count++;
+            }
+
+            for (const [model, stats] of Object.entries(modelStats)) {
+                log.info("Average model response time", {
+                    model,
+                    averageResponseTime: Math.round(
+                        stats.totalTime / stats.count
+                    )
+                });
+            }
+
+            const scores = calculateBenchmarkScores(results);
+
+            log.info("Benchmark scores calculated", { scores });
+
+            await saveBenchmarkResults(benchmarkRun.id, results);
+
+            const completedRun = await completeBenchmarkRun(
+                benchmarkRun.id,
+                results
+            );
+
+            log.info("Benchmark results saved to PostgreSQL", {
+                benchmarkRunId: completedRun.id,
+                status: completedRun.status,
+                durationMs: completedRun.durationMs
+            });
+
+            log.info("Benchmark run completed successfully");
+
+            return {
+                results,
+                scores,
+                benchmarkRun: completedRun
+            };
+        } catch (error) {
+            if (benchmarkRun) {
+                try {
+                    await failBenchmarkRun(benchmarkRun.id, error);
+
+                    log.error("Benchmark run marked as failed", {
+                        benchmarkRunId: benchmarkRun.id,
+                        error
+                    });
+                } catch (persistenceError) {
+                    log.error("Could not update failed benchmark run", {
+                        benchmarkRunId: benchmarkRun.id,
+                        error: persistenceError
+                    });
+                }
+            }
+
+            throw error;
+        } finally {
+            isBenchmarkRunning = false;
         }
-
-        const scores = calculateBenchmarkScores(results);
-
-        logger.info("Benchmark scores calculated", {
-            scores
-        });
-
-        const benchmarkRun = await saveBenchmarkResults(results);
-
-        await completeBenchmarkRun(benchmarkRun.id);
-
-        logger.info("Benchmark results saved to PostgreSQL", {
-            benchmarkRunId: benchmarkRun.id
-        });
-
-        logger.info("Benchmark run completed successfully");
-
-        return {
-            results,
-            scores
-        };
-    } finally {
-        isBenchmarkRunning = false;
     }
+
+    return runBenchmarks;
 }
 
+const runBenchmarks = createBenchmarkRunner();
+
 module.exports = runBenchmarks;
+module.exports.createBenchmarkRunner = createBenchmarkRunner;
