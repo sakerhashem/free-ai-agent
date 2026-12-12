@@ -1,74 +1,124 @@
 
 import { useEffect, useState } from "react";
 import StatsCards from "../components/StatsCards";
-import { getModelStats, getModels, refreshModels } from "../services/modelService";
 import ModelTable from "../components/ModelTable";
+
+import {
+    getModelStats,
+    getModels,
+    refreshModels,
+    getBenchmarkHistory,
+    getBenchmarkTrends
+} from "../services/modelService";
+
+const CATEGORIES = ["coding", "reasoning", "general"];
+
+function formatDate(date) {
+    if (!date) return "Unknown";
+
+    const parsedDate = new Date(date);
+
+    return Number.isNaN(parsedDate.getTime())
+        ? "Unknown"
+        : parsedDate.toLocaleString();
+}
+
+function formatScore(score) {
+    return score != null && Number.isFinite(Number(score))
+        ? `${Number(score).toFixed(1)}/100`
+        : "N/A";
+}
 
 function Dashboard() {
     const [stats, setStats] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [refreshing, setRefreshing] = useState(false);
     const [models, setModels] = useState([]);
+    const [benchmarkHistory, setBenchmarkHistory] = useState([]);
+    const [benchmarkTrends, setBenchmarkTrends] = useState([]);
+
+    const [statsLoading, setStatsLoading] = useState(true);
+    const [modelsLoading, setModelsLoading] = useState(true);
+    const [benchmarkLoading, setBenchmarkLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+
+    const [statsError, setStatsError] = useState("");
+    const [modelsError, setModelsError] = useState("");
+    const [benchmarkError, setBenchmarkError] = useState("");
+
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedProvider, setSelectedProvider] = useState("all");
-    const [error, setError] = useState("");
 
     useEffect(() => {
-        async function fetchStats() {
-            try {
-                const data = await getModelStats();
-                setStats(data);
-            } catch (error) {
-                setError(error.message);
-            } finally {
-                setLoading(false);
-            }
-        }
-
         fetchStats();
         fetchModels();
+        fetchBenchmarkData();
     }, []);
 
-    
+    async function fetchStats() {
+        try {
+            setStatsError("");
+            const data = await getModelStats();
+            setStats(data);
+        } catch (error) {
+            setStatsError(error.message);
+        } finally {
+            setStatsLoading(false);
+        }
+    }
+
+    async function fetchModels() {
+        try {
+            setModelsError("");
+            const data = await getModels();
+            setModels(data);
+        } catch (error) {
+            setModelsError(error.message);
+        } finally {
+            setModelsLoading(false);
+        }
+    }
+
+    async function fetchBenchmarkData() {
+        try {
+            setBenchmarkError("");
+
+            const [history, trends] = await Promise.all([
+                getBenchmarkHistory(),
+                getBenchmarkTrends()
+            ]);
+
+            setBenchmarkHistory(history);
+            setBenchmarkTrends(trends);
+        } catch (error) {
+            setBenchmarkError(error.message);
+        } finally {
+            setBenchmarkLoading(false);
+        }
+    }
+
     async function handleRefresh() {
         try {
             setRefreshing(true);
-            setError("");
+            setModelsError("");
+            setStatsError("");
 
             await refreshModels();
 
-            const [updatedStats, updatedModels] = await Promise.all([
-                getModelStats(),
-                getModels()
+            await Promise.all([
+                fetchStats(),
+                fetchModels()
             ]);
-
-            setStats(updatedStats);
-            setModels(updatedModels);
-
-        } catch (error) {
-            setError(error.message);
         } finally {
             setRefreshing(false);
         }
     }
 
-
-    async function fetchModels() {
-        try {
-            const data = await getModels();
-            setModels(data);
-        } catch (error) {
-            setError(error.message);
-        }
-    }
-
-    const filteredModels = models.filter((model) => {
+    const filteredModels = models.filter(model => {
         const search = searchTerm.toLowerCase();
 
         const matchesSearch =
-            model.provider.toLowerCase().includes(search) ||
-            model.name?.toLowerCase().includes(search) ||
-            model.id.toLowerCase().includes(search);
+            (model.provider || "").toLowerCase().includes(search) ||
+            (model.name || "").toLowerCase().includes(search) ||
+            (model.id || "").toLowerCase().includes(search);
 
         const matchesProvider =
             selectedProvider === "all" ||
@@ -77,7 +127,27 @@ function Dashboard() {
         return matchesSearch && matchesProvider;
     });
 
-    const providers = [...new Set(models.map((model) => model.provider))];
+    const providers = [
+        ...new Set(models.map(model => model.provider))
+    ];
+
+    const latestRun = benchmarkHistory[0] || null;
+
+    const groupedRankings = CATEGORIES.map(category => {
+        const categoryModels = benchmarkTrends
+            .filter(model => model.category === category)
+            .sort(
+                (a, b) =>
+                    (b.overallScore ?? -1) -
+                    (a.overallScore ?? -1)
+            )
+            .slice(0, 3);
+
+        return {
+            category,
+            models: categoryModels
+        };
+    });
 
     return (
         <div className="dashboard">
@@ -99,47 +169,151 @@ function Dashboard() {
             <section className="dashboard-content">
                 <h2>Overview</h2>
 
-                {loading && <p>Loading statistics...</p>}
+                {statsLoading && <p>Loading statistics...</p>}
+                {statsError && (
+                    <p className="error-message">{statsError}</p>
+                )}
 
-                {error && <p className="error-message">{error}</p>}
+                {!statsLoading && stats && (
+                    <StatsCards stats={stats} />
+                )}
 
-                {!loading && !error && (
-                    <>
-                        <StatsCards stats={stats} />
-                        <div className="models-section">
-                            <h2>Free AI Models</h2>
+                <section className="dashboard-benchmarks">
+                    <h2>Benchmark Overview</h2>
 
+                    {benchmarkLoading && (
+                        <p>Loading benchmark information...</p>
+                    )}
+
+                    {benchmarkError && (
+                        <p className="error-message">
+                            {benchmarkError}
+                        </p>
+                    )}
+
+                    {!benchmarkLoading && !benchmarkError && (
+                        <>
+                            <div className="latest-benchmark-card">
+                                <h3>Latest Benchmark Run</h3>
+
+                                {latestRun ? (
+                                    <>
+                                        <p>
+                                            <strong>Status:</strong>{" "}
+                                            <span className={`benchmark-status ${latestRun.status || "unknown"}`}>
+                                                {latestRun.status || "Unknown"}
+                                            </span>
+                                        </p>
+
+                                        <p>
+                                            <strong>Started:</strong>{" "}
+                                            {formatDate(latestRun.startedAt)}
+                                        </p>
+
+                                        <p>
+                                            <strong>Duration:</strong>{" "}
+                                            {latestRun.durationMs != null
+                                                ? `${latestRun.durationMs} ms`
+                                                : "Unknown"}
+                                        </p>
+
+                                        <p>
+                                            <strong>Tests:</strong>{" "}
+                                            {latestRun.successfulTests || 0}/
+                                            {latestRun.totalTests || 0} successful
+                                        </p>
+                                    </>
+                                ) : (
+                                    <p>No benchmark runs available.</p>
+                                )}
+                            </div>
+
+                            <h3>Top Models by Category</h3>
+
+                            <div className="dashboard-ranking-grid">
+                                {groupedRankings.map(({ category, models }) => (
+                                    <div
+                                        className="dashboard-ranking-card"
+                                        key={category}
+                                    >
+                                        <h4>
+                                            {category.charAt(0).toUpperCase() +
+                                                category.slice(1)}
+                                        </h4>
+
+                                        {models.length === 0 ? (
+                                            <p>No ranking data available.</p>
+                                        ) : (
+                                            models.map((model, index) => (
+                                                <div
+                                                    className="dashboard-ranking-item"
+                                                    key={`${model.provider}-${model.model}`}
+                                                >
+                                                    <span>
+                                                        #{index + 1}{" "}
+                                                        {model.name || model.model}
+                                                    </span>
+
+                                                    <strong>
+                                                        {formatScore(model.overallScore)}
+                                                    </strong>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
+                </section>
+
+                <div className="models-section">
+                    <h2>Free AI Models</h2>
+
+                    {modelsLoading && <p>Loading models...</p>}
+
+                    {modelsError && (
+                        <p className="error-message">{modelsError}</p>
+                    )}
+
+                    {!modelsLoading && !modelsError && (
+                        <>
                             <div className="model-filters">
                                 <input
                                     type="text"
                                     className="model-search"
                                     placeholder="Search models or providers..."
                                     value={searchTerm}
-                                    onChange={(event) => setSearchTerm(event.target.value)}
+                                    onChange={event =>
+                                        setSearchTerm(event.target.value)
+                                    }
                                 />
 
                                 <select
                                     className="provider-filter"
                                     value={selectedProvider}
-                                    onChange={(event) => setSelectedProvider(event.target.value)}
+                                    onChange={event =>
+                                        setSelectedProvider(event.target.value)
+                                    }
                                 >
                                     <option value="all">All Providers</option>
 
-                                    {providers.map((provider) => (
+                                    {providers.map(provider => (
                                         <option key={provider} value={provider}>
                                             {provider}
                                         </option>
                                     ))}
                                 </select>
                             </div>
-                            
+
                             <p className="model-count">
                                 Showing {filteredModels.length} of {models.length} models
                             </p>
+
                             <ModelTable models={filteredModels} />
-                        </div>
-                    </>    
-                )}
+                        </>
+                    )}
+                </div>
             </section>
         </div>
     );

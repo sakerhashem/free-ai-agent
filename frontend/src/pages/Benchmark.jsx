@@ -167,7 +167,9 @@ function Benchmark() {
                                         </p>
 
                                         <p>
-                                            Weighted Tests: {model.weightedTests ?? "N/A"}
+                                            Weighted Tests: {model.weightedTests != null
+                                                ? Number(model.weightedTests).toFixed(2)
+                                                : "N/A"}
                                         </p>
 
                                         <p>
@@ -205,6 +207,24 @@ function Benchmark() {
                                 Benchmark Run –{" "}
                                 {new Date(run.startedAt).toLocaleString()}
                             </h3>
+
+                            <p>
+                                <strong>Status:</strong>{" "}
+                                <span className={`benchmark-status ${run.status || "unknown"}`}>
+                                    {run.status || "Unknown"}
+                                </span>
+                            </p>
+
+                            <p>
+                                <strong>Duration:</strong>{" "}
+                                {run.durationMs != null ? `${run.durationMs} ms` : "Unknown"}
+                            </p>
+
+                            {run.error && (
+                                <p className="benchmark-error">
+                                    Error: {run.error}
+                                </p>
+                            )}
 
                             <p>
                                 Tests: {run.successfulTests}/{run.totalTests} successful

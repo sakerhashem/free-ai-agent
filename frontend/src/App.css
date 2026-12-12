@@ -938,3 +938,98 @@
         padding: 16px;
     }
 }
+
+
+/* ==============================
+   Dashboard Benchmark Overview
+============================== */
+
+.dashboard-benchmarks {
+    margin-top: 40px;
+}
+
+.dashboard-benchmarks h3 {
+    margin: 24px 0 16px;
+    color: #172033;
+}
+
+.latest-benchmark-card,
+.dashboard-ranking-card {
+    padding: 20px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.latest-benchmark-card h3 {
+    margin: 0 0 16px;
+}
+
+.latest-benchmark-card p {
+    margin: 10px 0;
+}
+
+.benchmark-status {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 20px;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.benchmark-status.completed {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.benchmark-status.running {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.benchmark-status.failed {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.dashboard-ranking-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.dashboard-ranking-card h4 {
+    margin: 0 0 16px;
+    color: #172033;
+    font-size: 16px;
+    text-transform: capitalize;
+}
+
+.dashboard-ranking-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid #e2e8f0;
+    color: #475569;
+    font-size: 13px;
+}
+
+.dashboard-ranking-item:last-child {
+    border-bottom: none;
+}
+
+.dashboard-ranking-item strong {
+    flex-shrink: 0;
+    color: #2563eb;
+}
+
+@media (max-width: 900px) {
+    .dashboard-ranking-grid {
+        grid-template-columns: 1fr;
+    }
+}
