@@ -1,5 +1,5 @@
 
-const axios = require("axios");
+const postProviderRequest = require("../services/providerHttpClient");
 
 async function askGroq(prompt) {
     const apiKey = process.env.GROQ_API_KEY;
@@ -8,16 +8,12 @@ async function askGroq(prompt) {
         throw new Error("Groq API key is missing");
     }
 
-    const response = await axios.post(
+    const data = await postProviderRequest(
+        "Groq",
         "https://api.groq.com/openai/v1/chat/completions",
         {
             model: "openai/gpt-oss-20b",
-            messages: [
-                {
-                    role: "user",
-                    content: prompt
-                }
-            ]
+            messages: [{ role: "user", content: prompt }]
         },
         {
             headers: {
@@ -27,7 +23,13 @@ async function askGroq(prompt) {
         }
     );
 
-    return response.data.choices[0].message.content;
+    const answer = data.choices?.[0]?.message?.content;
+
+    if (!answer) {
+        throw new Error("Groq returned an empty response");
+    }
+
+    return answer;
 }
 
 module.exports = askGroq;

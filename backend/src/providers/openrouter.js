@@ -1,5 +1,5 @@
 
-const axios = require("axios");
+const postProviderRequest = require("../services/providerHttpClient");
 
 async function askOpenRouter(prompt) {
     const apiKey = process.env.OPENROUTER_API_KEY;
@@ -8,16 +8,12 @@ async function askOpenRouter(prompt) {
         throw new Error("OpenRouter API key is missing");
     }
 
-    const response = await axios.post(
+    const data = await postProviderRequest(
+        "OpenRouter",
         "https://openrouter.ai/api/v1/chat/completions",
         {
             model: "openrouter/free",
-            messages: [
-                {
-                    role: "user",
-                    content: prompt
-                }
-            ]
+            messages: [{ role: "user", content: prompt }]
         },
         {
             headers: {
@@ -29,7 +25,13 @@ async function askOpenRouter(prompt) {
         }
     );
 
-    return response.data.choices[0].message.content;
+    const answer = data.choices?.[0]?.message?.content;
+
+    if (!answer) {
+        throw new Error("OpenRouter returned an empty response");
+    }
+
+    return answer;
 }
 
 module.exports = askOpenRouter;

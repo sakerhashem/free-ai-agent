@@ -8,7 +8,7 @@ function getModelKey(model) {
 }
 
 function isTemporaryError(error) {
-    const status = error.response?.status;
+    const status = error.status ?? error.response?.status;
 
     // Tijdelijke HTTP-fouten
     if (

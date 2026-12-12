@@ -1,5 +1,5 @@
 
-const axios = require("axios");
+const postProviderRequest = require("../services/providerHttpClient");
 
 async function askGemini(prompt) {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -8,16 +8,13 @@ async function askGemini(prompt) {
         throw new Error("Gemini API key is missing");
     }
 
-    const response = await axios.post(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`,
+    const data = await postProviderRequest(
+        "Gemini",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         {
             contents: [
                 {
-                    parts: [
-                        {
-                            text: prompt
-                        }
-                    ]
+                    parts: [{ text: prompt }]
                 }
             ]
         },
@@ -29,7 +26,13 @@ async function askGemini(prompt) {
         }
     );
 
-    return response.data.candidates[0].content.parts[0].text;
+    const answer = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (!answer) {
+        throw new Error("Gemini returned an empty response");
+    }
+
+    return answer;
 }
 
 module.exports = askGemini;
