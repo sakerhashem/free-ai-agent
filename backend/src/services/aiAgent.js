@@ -4,6 +4,7 @@ const getBenchmarkRanking = require("./benchmarkRanking");
 const getAggregatedBenchmarks = require("./benchmarkAggregation");
 const classifyTask = require("./taskClassifier");
 const sendToModel = require("./modelClient");
+const selectModels = require("./modelSelection");
 const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
 
 // Centrale AI-agent
@@ -43,82 +44,14 @@ async function askAgent(messages) {
         async () => benchmarks
     );
 
-    const benchmarkMap = new Map(
-        benchmarks
-            .filter(result =>
-                result.category === taskType &&
-                Number.isFinite(result.benchmarkAgeInDays) &&
-                result.benchmarkAgeInDays >= 0
-            )
-            .map(result => [
-                `${result.provider}:${result.model}`,
-                result
-            ])
-    );
-
-    const recentRankedModels = [];
-    const recentLimitedModels = [];
-    const unknownModels = [];
-    const outdatedRankedModels = [];
-    const outdatedLimitedModels = [];
-
-    for (const model of availableModels) {
-        const key = `${model.provider}:${model.id}`;
-        const benchmark = benchmarkMap.get(key);
-
-        const rankedModel = ranking.find(result =>
-            result.provider === model.provider &&
-            result.model === model.id &&
-            Number.isFinite(result.overallScore) &&
-            Number.isFinite(result.confidenceScore) &&
-            Number.isFinite(result.reliabilityScore) &&
-            result.confidenceScore >= 0 &&
-            result.confidenceScore <= 100 &&
-            result.reliabilityScore >= 0 &&
-            result.reliabilityScore <= 100
-        );
-
-        if (!benchmark) {
-            unknownModels.push(model);
-        } else if (benchmark.benchmarkAgeInDays <= 14) {
-            if (rankedModel) {
-                recentRankedModels.push({
-                    model,
-                    score: rankedModel.overallScore
-                });
-            } else {
-                recentLimitedModels.push(model);
-            }
-        } else {
-            if (rankedModel) {
-                outdatedRankedModels.push({
-                    model,
-                    score: rankedModel.overallScore
-                });
-            } else {
-                outdatedLimitedModels.push(model);
-            }
-        }
-    }
-
-    recentRankedModels.sort((a, b) => b.score - a.score);
-    outdatedRankedModels.sort((a, b) => b.score - a.score);
-
-    const sortedModels = [
-        ...recentRankedModels.map(item => item.model),
-        ...recentLimitedModels,
-        ...unknownModels,
-        ...outdatedRankedModels.map(item => item.model),
-        ...outdatedLimitedModels
-    ];
-
-    console.log("Model selection:", {
-        recentRanked: recentRankedModels.length,
-        recentLimited: recentLimitedModels.length,
-        unknown: unknownModels.length,
-        outdatedRanked: outdatedRankedModels.length,
-        outdatedLimited: outdatedLimitedModels.length
+    const { sortedModels, selectionStats } = selectModels({
+        availableModels,
+        benchmarks,
+        ranking,
+        taskType
     });
+
+    console.log("Model selection:", selectionStats);
 
     if (sortedModels.length === 0) {
         throw new Error("No available free model found");
