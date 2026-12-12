@@ -111,6 +111,8 @@ async function getAggregatedBenchmarks(limit = 30) {
         }
     }
 
+    const now = Date.now();
+
     return Object.values(aggregated).map(stats => ({
         provider: stats.provider,
         model: stats.model,
@@ -130,7 +132,26 @@ async function getAggregatedBenchmarks(limit = 30) {
                 stats.totalResponseTime / stats.successfulTests
             )
             : null,
-        benchmarkRuns: stats.runs.size
+        benchmarkRuns: stats.runs.size,
+        lastBenchmarkedAt: stats.history.length > 0
+            ? new Date(
+                Math.max(
+                    ...stats.history.map(item =>
+                        new Date(item.completedAt).getTime()
+                    )
+                )
+            )
+            : null,
+
+        benchmarkAgeInDays: stats.history.length > 0
+            ? Math.floor(
+                (now - Math.max(
+                    ...stats.history.map(item =>
+                        new Date(item.completedAt).getTime()
+                    )
+                )) / (1000 * 60 * 60 * 24)
+            )
+            : null
     }));
 }
 

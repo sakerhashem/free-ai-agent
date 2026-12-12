@@ -23,7 +23,17 @@ async function getBenchmarkRanking(taskType) {
             (fastestResponseTime / result.averageResponseTime) * 100
         );
 
-        const reliabilityScore = result.weightedSuccessRate;
+        const benchmarkAge = result.benchmarkAgeInDays ?? 0;
+
+        let freshnessFactor = 1;
+
+        if (benchmarkAge > 30) {
+            freshnessFactor = 0.90;
+        } else if (benchmarkAge > 14) {
+            freshnessFactor = 0.95;
+        }
+
+        const reliabilityScore = result.weightedSuccessRate * freshnessFactor;
 
         const trendScores = {
             improving: 100,
