@@ -64,21 +64,6 @@ app.use((req, res, next) => {
     next();
 });
 
-app.use((req, res, next) => {
-    const startTime = Date.now();
-
-    res.on("finish", () => {
-        logger.info("HTTP request completed", {
-            method: req.method,
-            path: req.path,
-            statusCode: res.statusCode,
-            durationMs: Date.now() - startTime
-        });
-    });
-
-    next();
-});
-
 // Test route
 app.get("/", (req, res) => {
     res.json({
@@ -705,10 +690,54 @@ app.use((err, req, res, next) => {
 });
 
 
-app.listen(PORT, () => {
+
+const server = app.listen(PORT, () => {
     logger.info("Free AI Agent server started", {
         port: PORT
     });
 
-    startModelScheduler();
+    scheduler = startModelScheduler();
+});
+
+let scheduler;
+let shutdownPromise;
+
+async function shutdown(signal) {
+    if (shutdownPromise) {
+        return shutdownPromise;
+    }
+
+    shutdownPromise = (async () => {
+        logger.info("Server shutdown started", {
+            signal
+        });
+
+        const serverClosed = new Promise(resolve => {
+            server.close(resolve);
+        });
+
+        if (scheduler) {
+            await scheduler.stop();
+        }
+
+        await serverClosed;
+
+        logger.info("Server shutdown completed");
+    })();
+
+    return shutdownPromise;
+}
+
+process.once("SIGINT", () => {
+    shutdown("SIGINT").catch(error => {
+        logger.error("Server shutdown failed", { error });
+        process.exitCode = 1;
+    });
+});
+
+process.once("SIGTERM", () => {
+    shutdown("SIGTERM").catch(error => {
+        logger.error("Server shutdown failed", { error });
+        process.exitCode = 1;
+    });
 });
