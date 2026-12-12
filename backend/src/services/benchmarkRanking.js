@@ -23,27 +23,24 @@ async function getBenchmarkRanking(taskType) {
             (fastestResponseTime / result.averageResponseTime) * 100
         );
 
-        const benchmarkAge = result.benchmarkAgeInDays ?? 0;
+        const weightedTests = result.weightedTests;
+        const weightedSuccessfulTests = result.weightedSuccessfulTests;
 
-        let freshnessFactor = 1;
+        // Neutrale uitgangswaarde voor onvoldoende testgegevens
+        const priorStrength = 4;
+        const priorSuccessRate = 50;
 
-        if (benchmarkAge > 30) {
-            freshnessFactor = 0.90;
-        } else if (benchmarkAge > 14) {
-            freshnessFactor = 0.95;
-        }
+        // Betrouwbaarheid corrigeren op basis van het aantal gewogen tests
+        const reliabilityScore =
+            (
+                weightedSuccessfulTests +
+                priorStrength * (priorSuccessRate / 100)
+            ) /
+            (weightedTests + priorStrength) * 100;
 
-        let confidenceFactor = 0.70;
-
-        if (result.totalTests > 20) {
-            confidenceFactor = 1;
-        } else if (result.totalTests > 10) {
-            confidenceFactor = 0.95;
-        } else if (result.totalTests > 5) {
-            confidenceFactor = 0.85;
-        }
-
-        const reliabilityScore = result.weightedSuccessRate * freshnessFactor * confidenceFactor;
+        // Indicatie van de hoeveelheid beschikbare testgegevens
+        const confidenceScore =
+            (weightedTests / (weightedTests + priorStrength)) * 100;
 
         const trendScores = {
             improving: 100,
@@ -65,6 +62,7 @@ async function getBenchmarkRanking(taskType) {
             speedScore,
             overallScore,
             reliabilityScore: Math.round(reliabilityScore),
+            confidenceScore: Math.round(confidenceScore),
             trendScore
         };
     });

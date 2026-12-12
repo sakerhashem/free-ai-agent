@@ -96,34 +96,23 @@ function Benchmark() {
                                 className="benchmark-result"
                                 key={`${trend.provider}-${trend.model}-${trend.category}`}
                             >
-                                <h4>
-                                    {trend.provider} – {trend.name}
-                                </h4>
+                                <h4>{trend.provider} – {trend.name}</h4>
 
                                 <p>Category: {trend.category}</p>
 
-                                <p>
-                                    Success rate: {trend.successRate}%
-                                </p>
+                                <p>Success rate: {trend.successRate}%</p>
 
-                                <p>
-                                    Weighted success rate: {trend.weightedSuccessRate}%
-                                </p>
+                                <p>Weighted success rate: {trend.weightedSuccessRate}%</p>
 
-                                <p>
-                                    Average response time: {trend.averageResponseTime} ms
-                                </p>
+                                <p>Average response time: {trend.averageResponseTime} ms</p>
 
-                                <p>
-                                    Benchmark runs: {trend.benchmarkRuns}
-                                </p>
+                                <p>Benchmark runs: {trend.benchmarkRuns}</p>
 
-                                <p>
-                                    Total tests: {trend.totalTests}
-                                </p>
+                                <p>Total tests: {trend.totalTests}</p>
 
                                 <div className="benchmark-score-breakdown">
                                     <p>Reliability Score: {trend.reliabilityScore ?? "N/A"}</p>
+                                    <p>Confidence Score: {trend.confidenceScore ?? "N/A"}</p>
                                     <p>Speed Score: {trend.speedScore ?? "N/A"}</p>
                                     <p>Trend Score: {trend.trendScore ?? "N/A"}</p>
                                     <p>Overall Score: {trend.overallScore ?? "N/A"}</p>

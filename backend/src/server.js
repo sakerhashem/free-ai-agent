@@ -593,6 +593,7 @@ app.get("/api/benchmarks/trends", async (req, res) => {
                 reliabilityScore: ranking?.reliabilityScore ?? null,
                 speedScore: ranking?.speedScore ?? null,
                 trendScore: ranking?.trendScore ?? null,
+                confidenceScore: ranking?.confidenceScore ?? null,
                 overallScore: ranking?.overallScore ?? null
             };
         });

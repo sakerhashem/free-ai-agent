@@ -120,6 +120,8 @@ async function getAggregatedBenchmarks(limit = 30) {
         category: stats.category,
         totalTests: stats.totalTests,
         successfulTests: stats.successfulTests,
+        weightedTests: stats.weightedTests,
+        weightedSuccessfulTests: stats.weightedSuccessfulTests,
         successRate: Math.round(
             (stats.successfulTests / stats.totalTests) * 100
         ),
