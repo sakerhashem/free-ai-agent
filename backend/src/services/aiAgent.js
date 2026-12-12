@@ -1,6 +1,7 @@
 
 const { getAvailableModels } = require("./modelCache");
 const getBenchmarkRanking = require("./benchmarkRanking");
+const getAggregatedBenchmarks = require("./benchmarkAggregation");
 const classifyTask = require("./taskClassifier");
 const sendToModel = require("./modelClient");
 const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
@@ -36,41 +37,73 @@ async function askAgent(messages) {
 
     // Beste model ophalen via historische benchmarkresultaten
     const ranking = await getBenchmarkRanking(taskType);
+    const benchmarks = await getAggregatedBenchmarks();
 
-    let sortedModels = [];
+    const benchmarkMap = new Map(
+        benchmarks
+            .filter(result => result.category === taskType)
+            .map(result => [
+                `${result.provider}:${result.model}`,
+                result
+            ])
+    );
 
-    if (ranking.length > 0) {
-        console.log("Using historical benchmark ranking");
+    const recentRankedModels = [];
+    const recentLimitedModels = [];
+    const unknownModels = [];
+    const outdatedRankedModels = [];
+    const outdatedLimitedModels = [];
 
-        // Modellen rangschikken volgens benchmarkresultaten
-        const rankedModels = ranking
-            .map(result =>
-                availableModels.find(model =>
-                    model.provider === result.provider &&
-                    model.id === result.model
-                )
-            )
-            .filter(Boolean);
+    for (const model of availableModels) {
+        const key = `${model.provider}:${model.id}`;
+        const benchmark = benchmarkMap.get(key);
 
-        const rankedModelIds = new Set(
-            rankedModels.map(model => `${model.provider}:${model.id}`)
+        const rankedModel = ranking.find(result =>
+            result.provider === model.provider &&
+            result.model === model.id
         );
 
-        // Overige beschikbare modellen als fallback toevoegen
-        const remainingModels = availableModels.filter(model =>
-            !rankedModelIds.has(`${model.provider}:${model.id}`)
-        );
-
-        sortedModels = [
-            ...rankedModels,
-            ...remainingModels
-        ];
-
-    } else {
-        console.log("No historical ranking available; using available models");
-
-        sortedModels = availableModels;
+        if (!benchmark) {
+            unknownModels.push(model);
+        } else if (benchmark.benchmarkAgeInDays <= 14) {
+            if (rankedModel) {
+                recentRankedModels.push({
+                    model,
+                    score: rankedModel.overallScore
+                });
+            } else {
+                recentLimitedModels.push(model);
+            }
+        } else {
+            if (rankedModel) {
+                outdatedRankedModels.push({
+                    model,
+                    score: rankedModel.overallScore
+                });
+            } else {
+                outdatedLimitedModels.push(model);
+            }
+        }
     }
+
+    recentRankedModels.sort((a, b) => b.score - a.score);
+    outdatedRankedModels.sort((a, b) => b.score - a.score);
+
+    sortedModels = [
+        ...recentRankedModels.map(item => item.model),
+        ...recentLimitedModels,
+        ...unknownModels,
+        ...outdatedRankedModels.map(item => item.model),
+        ...outdatedLimitedModels
+    ];
+
+    console.log("Model selection:", {
+        recentRanked: recentRankedModels.length,
+        recentLimited: recentLimitedModels.length,
+        unknown: unknownModels.length,
+        outdatedRanked: outdatedRankedModels.length,
+        outdatedLimited: outdatedLimitedModels.length
+    });
 
     if (sortedModels.length === 0) {
         throw new Error("No available free model found");
