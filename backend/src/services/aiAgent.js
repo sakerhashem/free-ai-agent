@@ -7,6 +7,7 @@ const sendToModel = require("./modelClient");
 const selectModels = require("./modelSelection");
 const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
 const { logger } = require("./logger");
+const validateAgentMessages = require("./validateAgentMessages");
 
 // Centrale AI-agent
 async function askAgent(messages) {
@@ -14,16 +15,11 @@ async function askAgent(messages) {
         throw new Error("Conversation messages are required");
     }
 
-    const validMessages = messages.every(message =>
-        message &&
-        ["user", "assistant"].includes(message.role) &&
-        typeof message.content === "string" &&
-        message.content.trim().length > 0
-    );
-
-    if (!validMessages) {
-        throw new Error("Invalid conversation messages");
+    if (messages.length > 50) {
+        throw new Error("Conversation cannot contain more than 50 messages");
     }
+
+    validateAgentMessages(messages);
 
     // Beschikbare gratis modellen ophalen
     const models = await getAvailableModels();

@@ -17,7 +17,6 @@ const getModelStatistics = require("./services/modelStatistics");
 const askAgent = require("./services/aiAgent");
 const startModelScheduler = require("./services/modelScheduler");
 const express = require("express");
-const cors = require("cors");
 const getModelHistory = require("./services/modelHistory");
 const getModelStats = require("./services/modelStats");
 const { refreshAvailableModels } = require("./services/modelCache");
@@ -26,15 +25,44 @@ const getBenchmarkHistory = require("./services/benchmarkHistory");
 const getAggregatedBenchmarks = require("./services/benchmarkAggregation");
 const getBenchmarkRanking = require("./services/benchmarkRanking");
 const { logger } = require("./services/logger");
+const { createSecurityMiddleware } = require("./middleware/security");
 
 require("dotenv").config();
 
 // Create Express application
 const app = express();
 
+// Security middleware configuration
+const {
+    securityHeaders,
+    corsMiddleware,
+    apiLimiter,
+    aiLimiter,
+    operationLimiter,
+    jsonBodyParser
+} = createSecurityMiddleware();
+
 // Middleware
-app.use(cors());
-app.use(express.json());
+app.use(securityHeaders);
+app.use(corsMiddleware);
+app.use("/api", apiLimiter);
+app.use(jsonBodyParser);
+
+// Request logging
+app.use((req, res, next) => {
+    const startTime = Date.now();
+
+    res.on("finish", () => {
+        logger.info("HTTP request completed", {
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            durationMs: Date.now() - startTime
+        });
+    });
+
+    next();
+});
 
 app.use((req, res, next) => {
     const startTime = Date.now();
@@ -72,7 +100,8 @@ app.get("/api/health", (req, res) => {
 // Start server
 const PORT = process.env.PORT || 5000;
 
-app.post("/api/ai/gemini", async (req, res) => {
+// Gemini route handler
+app.post("/api/ai/gemini", aiLimiter, async (req, res) => {
     try {
         const { prompt } = req.body;
 
@@ -122,8 +151,8 @@ app.get("/api/models/gemini", async (req, res) => {
     }
 });
 
-
-app.post("/api/ai/groq", async (req, res) => {
+// groq route handler
+app.post("/api/ai/groq", aiLimiter, async (req, res) => {
     try {
         const { prompt } = req.body;
 
@@ -173,8 +202,8 @@ app.get("/api/models/groq", async (req, res) => {
     }
 });
 
-
-app.post("/api/ai/openrouter", async (req, res) => {
+// openrouter route handler
+app.post("/api/ai/openrouter", aiLimiter, async (req, res) => {
     try {
         const { prompt } = req.body;
 
@@ -224,7 +253,8 @@ app.get("/api/models/openrouter", async (req, res) => {
     }
 });
 
-app.post("/api/ai/nvidia", async (req, res) => {
+// nvidia route handler
+app.post("/api/ai/nvidia", aiLimiter, async (req, res) => {
     try {
         const { prompt } = req.body;
 
@@ -324,7 +354,7 @@ app.get("/api/models/free", async (req, res) => {
     }
 });
 
-app.post("/api/models/health", async (req, res) => {
+app.post("/api/models/health", operationLimiter, async (req, res) => {
     try {
         const { modelId } = req.body;
 
@@ -352,7 +382,7 @@ app.post("/api/models/health", async (req, res) => {
     }
 });
 
-app.get("/api/models/check-free", async (req, res) => {
+app.get("/api/models/check-free", operationLimiter, async (req, res) => {
     try {
         const results = await checkFreeModels();
 
@@ -407,16 +437,10 @@ app.get("/api/models/best", async (req, res) => {
     }
 });
 
-app.post("/api/agent/ask", async (req, res) => {
+
+app.post("/api/agent/ask", aiLimiter, async (req, res) => {
     try {
         const { messages } = req.body;
-
-        if (!Array.isArray(messages) || messages.length === 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Conversation messages are required"
-            });
-        }
 
         const result = await askAgent(messages);
 
@@ -430,12 +454,26 @@ app.post("/api/agent/ask", async (req, res) => {
     } catch (error) {
         logger.error("AI Agent error", { error });
 
+        const isValidationError = [
+            "Conversation messages are required",
+            "Conversation cannot contain more than 50 messages",
+            "Invalid conversation messages"
+        ].includes(error.message);
+
+        if (isValidationError) {
+            return res.status(400).json({
+                success: false,
+                message: error.message
+            });
+        }
+
         res.status(500).json({
             success: false,
             message: "AI Agent request failed"
         });
     }
 });
+
 
 
 app.get("/api/models/statistics", async (req, res) => {
@@ -461,7 +499,7 @@ app.get("/api/models/statistics", async (req, res) => {
 });
 
 
-app.get("/api/models/test-health", async (req, res) => {
+app.get("/api/models/test-health", operationLimiter, async (req, res) => {
     try {
         const testModels = [
             {
@@ -629,7 +667,7 @@ app.get("/api/benchmarks/history", async (req, res) => {
 });
 
 
-app.post("/api/models/refresh", async (req, res) => {
+app.post("/api/models/refresh", operationLimiter, async (req, res) => {
     try {
         const models = await refreshAvailableModels();
 
@@ -646,6 +684,25 @@ app.post("/api/models/refresh", async (req, res) => {
     }
 });
 
+// Centralized error handling
+app.use((err, req, res, next) => {
+    if (err.type === "entity.too.large") {
+        return res.status(413).json({
+            success: false,
+            message: "Request body is too large. Maximum size is 1 MB."
+        });
+    }
+
+    logger.error("Unhandled request error", {
+        message: err.message,
+        status: err.status
+    });
+
+    res.status(err.status || 500).json({
+        success: false,
+        message: "Internal server error."
+    });
+});
 
 
 app.listen(PORT, () => {
