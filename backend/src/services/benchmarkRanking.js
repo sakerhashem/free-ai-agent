@@ -1,8 +1,8 @@
 
 const getAggregatedBenchmarks = require("./benchmarkAggregation");
 
-async function getBenchmarkRanking(taskType) {
-    const benchmarks = await getAggregatedBenchmarks();
+async function getBenchmarkRanking(taskType, benchmarkLoader = getAggregatedBenchmarks) {
+    const benchmarks = await benchmarkLoader();
 
     const categoryBenchmarks = benchmarks.filter(result =>
         result.category === taskType &&
