@@ -34,17 +34,10 @@ function calculateSuccessTrend(history) {
     return "stable";
 }
 
-async function getAggregatedBenchmarks(limit = 30) {
+async function getAggregatedBenchmarks() {
     const runs = await prisma.benchmarkRun.findMany({
-        where: {
-            completedAt: {
-                not: null
-            }
-        },
-        take: limit,
-        orderBy: {
-            completedAt: "desc"
-        },
+        where: { completedAt: { not: null } },
+        orderBy: { completedAt: "desc" },
         include: {
             results: {
                 include: {
