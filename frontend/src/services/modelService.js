@@ -36,3 +36,25 @@ export async function getModels() {
 
     return data.models;
 }
+
+export async function getBenchmarkHistory() {
+    const response = await fetch(`${API_URL}/benchmarks/history`);
+
+    if (!response.ok) {
+        throw new Error("Failed to fetch benchmark history");
+    }
+
+    const data = await response.json();
+    return data.history || [];
+}
+
+export async function getBenchmarkTrends() {
+    const response = await fetch(`${API_URL}/benchmarks/trends`);
+
+    if (!response.ok) {
+        throw new Error("Failed to fetch benchmark trends");
+    }
+
+    const data = await response.json();
+    return data.trends || [];
+}

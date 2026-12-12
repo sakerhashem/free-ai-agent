@@ -1,39 +1,38 @@
 
 import { useEffect, useState } from "react";
+import { getBenchmarkHistory, getBenchmarkTrends } from "../services/modelService";
+
+const CATEGORIES = ["coding", "reasoning", "general"];
+
+function formatFreshness(ageInDays) {
+    if (ageInDays == null || !Number.isFinite(Number(ageInDays))) {
+        return "Unknown";
+    }
+
+    const days = Math.floor(Number(ageInDays));
+
+    if (days === 0) return "Today";
+    if (days === 1) return "1 day ago";
+
+    return `${days} days ago`;
+}
 
 function Benchmark() {
     const [history, setHistory] = useState([]);
+    const [trends, setTrends] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [trends, setTrends] = useState([]);
 
     useEffect(() => {
-        async function fetchBenchmarkHistory() {
+        async function fetchBenchmarkData() {
             try {
-                const response = await fetch(
-                    "http://localhost:5000/api/benchmarks/history"
-                );
+                const [historyData, trendsData] = await Promise.all([
+                    getBenchmarkHistory(),
+                    getBenchmarkTrends()
+                ]);
 
-                if (!response.ok) {
-                    throw new Error("Failed to fetch benchmark history");
-                }
-
-                const data = await response.json();
-
-                setHistory(data.history || []);
-
-                const trendsResponse = await fetch(
-                    "http://localhost:5000/api/benchmarks/trends"
-                );
-
-                if (!trendsResponse.ok) {
-                    throw new Error("Failed to fetch benchmark trends");
-                }
-
-                const trendsData = await trendsResponse.json();
-
-                setTrends(trendsData.trends || []);
-
+                setHistory(historyData);
+                setTrends(trendsData);
             } catch (error) {
                 setError(error.message);
             } finally {
@@ -41,22 +40,64 @@ function Benchmark() {
             }
         }
 
-        fetchBenchmarkHistory();
+        fetchBenchmarkData();
     }, []);
 
     if (loading) {
-        return <p>Loading benchmark history...</p>;
+        return <p>Loading benchmark data...</p>;
     }
 
     if (error) {
-        return <p>Error: {error}</p>;
+        return <p className="benchmark-error">Error: {error}</p>;
+    }
+
+    const totalTests = history.reduce(
+        (total, run) => total + (run.totalTests || 0),
+        0
+    );
+
+    const successfulTests = history.reduce(
+        (total, run) => total + (run.successfulTests || 0),
+        0
+    );
+
+    const failedTests = history.reduce(
+        (total, run) => total + (run.failedTests || 0),
+        0
+    );
+
+    const groupedRankings = CATEGORIES.map(category => {
+        const models = trends
+            .filter(trend => trend.category === category)
+            .sort((a, b) => {
+                return (b.overallScore ?? -1) - (a.overallScore ?? -1);
+            });
+
+        return { category, models };
+    });
+
+    function formatScore(score) {
+        return Number.isFinite(score) ? `${score}/100` : "N/A";
+    }
+
+    function formatTrend(trend) {
+        switch (trend) {
+            case "improving":
+                return "↑ Improving";
+            case "declining":
+                return "↓ Declining";
+            case "stable":
+                return "→ Stable";
+            default:
+                return "Insufficient data";
+        }
     }
 
     return (
         <div className="benchmark-page">
-            <h1>Benchmark Results</h1>
+            <h1>Benchmark Dashboard</h1>
 
-            <div className="benchmark-stats">
+            <section className="benchmark-stats">
                 <div className="benchmark-stat-card">
                     <h3>Total Runs</h3>
                     <p>{history.length}</p>
@@ -64,119 +105,139 @@ function Benchmark() {
 
                 <div className="benchmark-stat-card">
                     <h3>Total Tests</h3>
-                    <p>
-                        {history.reduce((total, run) => total + run.totalTests, 0)}
-                    </p>
+                    <p>{totalTests}</p>
                 </div>
 
                 <div className="benchmark-stat-card">
                     <h3>Successful Tests</h3>
-                    <p>
-                        {history.reduce((total, run) => total + run.successfulTests, 0)}
-                    </p>
+                    <p>{successfulTests}</p>
                 </div>
 
                 <div className="benchmark-stat-card">
                     <h3>Failed Tests</h3>
-                    <p>
-                        {history.reduce((total, run) => total + run.failedTests, 0)}
-                    </p>
+                    <p>{failedTests}</p>
                 </div>
-            </div>
+            </section>
 
-            <div className="benchmark-trends">
-                <h2>Model Performance Trends</h2>
+            <section className="benchmark-rankings">
+                <h2>Model Rankings</h2>
 
-                {trends.length === 0 ? (
-                    <p>No benchmark trends available.</p>
-                ) : (
-                    <div className="benchmark-results">
-                        {trends.map((trend) => (
-                            <div
-                                className="benchmark-result"
-                                key={`${trend.provider}-${trend.model}-${trend.category}`}
-                            >
-                                <h4>{trend.provider} – {trend.name}</h4>
-
-                                <p>Category: {trend.category}</p>
-
-                                <p>Success rate: {trend.successRate}%</p>
-
-                                <p>Weighted success rate: {trend.weightedSuccessRate}%</p>
-
-                                <p>Average response time: {trend.averageResponseTime} ms</p>
-
-                                <p>Benchmark runs: {trend.benchmarkRuns}</p>
-
-                                <p>Total tests: {trend.totalTests}</p>
-
-                                <div className="benchmark-score-breakdown">
-                                    <p>Reliability Score: {trend.reliabilityScore ?? "N/A"}</p>
-                                    <p>Confidence Score: {trend.confidenceScore ?? "N/A"}</p>
-                                    <p>Speed Score: {trend.speedScore ?? "N/A"}</p>
-                                    <p>Trend Score: {trend.trendScore ?? "N/A"}</p>
-                                    <p>Overall Score: {trend.overallScore ?? "N/A"}</p>
-                                </div>
-
-                                <p>
-                                    Trend:{" "}
-                                    <span
-                                        className={`benchmark-trend ${
-                                            trend.successTrend.replace("_", "-")
-                                        }`}
-                                    >
-                                        {trend.successTrend === "improving" && "↑ "}
-                                        {trend.successTrend === "declining" && "↓ "}
-                                        {trend.successTrend === "stable" && "→ "}
-                                        {trend.successTrend.replace("_", " ")}
-                                    </span>
-                                </p>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            <div className="benchmark-history">
-                <h2>Benchmark History</h2>
-
-                {history.map((run) => (
-                    <div className="benchmark-run" key={run.id}>
+                {groupedRankings.map(({ category, models }) => (
+                    <div className="benchmark-category" key={category}>
                         <h3>
-                            Benchmark Run – {new Date(run.startedAt).toLocaleString()}
+                            {category.charAt(0).toUpperCase() + category.slice(1)}
                         </h3>
 
-                        <p>
-                            Tests: {run.successfulTests}/{run.totalTests} successful
-                        </p>
+                        {models.length === 0 ? (
+                            <p>No ranking data available.</p>
+                        ) : (
+                            <div className="benchmark-results">
+                                {models.map((model, index) => (
+                                    <div
+                                        className="benchmark-result"
+                                        key={`${model.provider}-${model.model}-${category}`}
+                                    >
+                                        <h4>
+                                            #{index + 1} {model.provider} – {model.name || model.model}
+                                        </h4>
 
-                        <div className="benchmark-results">
-                            {run.results.map((result) => (
-                                <div className="benchmark-result" key={result.id}>
-                                    <h4>
-                                        {result.aiModel.provider} – {result.aiModel.name}
-                                    </h4>
+                                        <p>Overall Score: {formatScore(model.overallScore)}</p>
+                                        <p>Reliability: {formatScore(model.reliabilityScore)}</p>
+                                        <p>Speed: {formatScore(model.speedScore)}</p>
+                                        <p>Confidence: {formatScore(model.confidenceScore)}</p>
+                                        <p><strong>Freshness:</strong> {formatFreshness(model.benchmarkAgeInDays)}</p>
+                                        <p>Trend Score: {formatScore(model.trendScore)}</p>
 
-                                    <p>Category: {result.category}</p>
+                                        <p>Success Rate: {model.successRate ?? "N/A"}%</p>
 
-                                    <p>
-                                        Status: {result.success ? "Successful" : "Failed"}
-                                    </p>
-
-                                    <p>Response time: {result.responseTime} ms</p>
-
-                                    {result.error && (
-                                        <p className="benchmark-error">
-                                            Error: {result.error}
+                                        <p>
+                                            Average Response Time:{" "}
+                                            {model.averageResponseTime ?? "N/A"} ms
                                         </p>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
+
+                                        <p>
+                                            Benchmark Age:{" "}
+                                            {Number.isFinite(model.benchmarkAgeInDays)
+                                                ? `${model.benchmarkAgeInDays.toFixed(1)} days`
+                                                : "Unknown"}
+                                        </p>
+
+                                        <p>
+                                            Benchmark Runs: {model.benchmarkRuns ?? "N/A"}
+                                        </p>
+
+                                        <p>
+                                            Weighted Tests: {model.weightedTests ?? "N/A"}
+                                        </p>
+
+                                        <p>
+                                            Performance Trend:{" "}
+                                            <span className={`benchmark-trend ${
+                                                model.successTrend?.replace("_", "-")
+                                            }`}>
+                                                {formatTrend(model.successTrend)}
+                                            </span>
+                                        </p>
+
+                                        <p>
+                                            Last Benchmarked:{" "}
+                                            {model.lastBenchmarkedAt
+                                                ? new Date(model.lastBenchmarkedAt).toLocaleString()
+                                                : "Unknown"}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 ))}
-            </div>
+            </section>
 
+            <section className="benchmark-history">
+                <h2>Benchmark History</h2>
+
+                {history.length === 0 ? (
+                    <p>No benchmark history available.</p>
+                ) : (
+                    history.map(run => (
+                        <div className="benchmark-run" key={run.id}>
+                            <h3>
+                                Benchmark Run –{" "}
+                                {new Date(run.startedAt).toLocaleString()}
+                            </h3>
+
+                            <p>
+                                Tests: {run.successfulTests}/{run.totalTests} successful
+                            </p>
+
+                            <div className="benchmark-results">
+                                {(run.results || []).map(result => (
+                                    <div className="benchmark-result" key={result.id}>
+                                        <h4>
+                                            {result.aiModel?.provider} –{" "}
+                                            {result.aiModel?.name}
+                                        </h4>
+
+                                        <p>Category: {result.category}</p>
+
+                                        <p>
+                                            Status: {result.success ? "Successful" : "Failed"}
+                                        </p>
+
+                                        <p>Response Time: {result.responseTime} ms</p>
+
+                                        {result.error && (
+                                            <p className="benchmark-error">
+                                                Error: {result.error}
+                                            </p>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ))
+                )}
+            </section>
         </div>
     );
 }
