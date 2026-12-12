@@ -29,6 +29,14 @@ function formatScore(score) {
         : "N/A";
 }
 
+function formatDuration(durationMs) {
+    if (durationMs == null || !Number.isFinite(Number(durationMs))) {
+        return "Unknown";
+    }
+
+    return `${(Number(durationMs) / 1000).toFixed(1)} seconds`;
+}
+
 function Dashboard() {
     const [stats, setStats] = useState(null);
     const [models, setModels] = useState([]);
@@ -43,6 +51,7 @@ function Dashboard() {
     const [statsError, setStatsError] = useState("");
     const [modelsError, setModelsError] = useState("");
     const [benchmarkError, setBenchmarkError] = useState("");
+    const [refreshError, setRefreshError] = useState("");
 
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedProvider, setSelectedProvider] = useState("all");
@@ -96,21 +105,24 @@ function Dashboard() {
     }
 
     async function handleRefresh() {
-        try {
-            setRefreshing(true);
-            setModelsError("");
-            setStatsError("");
+    try {
+        setRefreshing(true);
+        setRefreshError("");
+        setModelsError("");
+        setStatsError("");
 
-            await refreshModels();
+        await refreshModels();
 
-            await Promise.all([
-                fetchStats(),
-                fetchModels()
-            ]);
-        } finally {
-            setRefreshing(false);
-        }
+        await Promise.all([
+            fetchStats(),
+            fetchModels()
+        ]);
+    } catch (error) {
+        setRefreshError(error.message || "Failed to refresh models.");
+    } finally {
+        setRefreshing(false);
     }
+}
 
     const filteredModels = models.filter(model => {
         const search = searchTerm.toLowerCase();
@@ -164,6 +176,11 @@ function Dashboard() {
                 >
                     {refreshing ? "Refreshing..." : "Refresh Models"}
                 </button>
+
+                {refreshError && (
+                    <p className="error-message">{refreshError}</p>
+                )}
+
             </header>
 
             <section className="dashboard-content">
@@ -212,9 +229,7 @@ function Dashboard() {
 
                                         <p>
                                             <strong>Duration:</strong>{" "}
-                                            {latestRun.durationMs != null
-                                                ? `${latestRun.durationMs} ms`
-                                                : "Unknown"}
+                                            {formatDuration(latestRun.durationMs)}
                                         </p>
 
                                         <p>
