@@ -33,7 +33,17 @@ async function getBenchmarkRanking(taskType) {
             freshnessFactor = 0.95;
         }
 
-        const reliabilityScore = result.weightedSuccessRate * freshnessFactor;
+        let confidenceFactor = 0.70;
+
+        if (result.totalTests > 20) {
+            confidenceFactor = 1;
+        } else if (result.totalTests > 10) {
+            confidenceFactor = 0.95;
+        } else if (result.totalTests > 5) {
+            confidenceFactor = 0.85;
+        }
+
+        const reliabilityScore = result.weightedSuccessRate * freshnessFactor * confidenceFactor;
 
         const trendScores = {
             improving: 100,

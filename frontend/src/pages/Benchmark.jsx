@@ -118,6 +118,10 @@ function Benchmark() {
                                     Benchmark runs: {trend.benchmarkRuns}
                                 </p>
 
+                                <p>
+                                    Total tests: {trend.totalTests}
+                                </p>
+
                                 <div className="benchmark-score-breakdown">
                                     <p>Reliability Score: {trend.reliabilityScore ?? "N/A"}</p>
                                     <p>Speed Score: {trend.speedScore ?? "N/A"}</p>
