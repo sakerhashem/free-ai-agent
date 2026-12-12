@@ -14,28 +14,33 @@ function classifyTask(messages) {
 
     const prompt = lastUserMessage.content.toLowerCase();
 
-    const codingKeywords = [
-        "code", "javascript", "react", "php", "laravel",
-        "python", "programming", "programmeren", "debug",
-        "function", "component", "database", "api",
-        "html", "css", "sql", "error"
+    // Herken expliciete programmeeropdrachten.
+    const codingPatterns = [
+        /\b(write|create|build|implement|develop|fix|debug|refactor|generate)\b/,
+        /\b(schrijf|maak|bouw|implementeer|ontwikkel|repareer|debug|herstructureer)\b/,
+        /\b(write|generate|create)\s+(some\s+)?(code|a function|a component)\b/,
+        /\b(code|programming|programmeren)\b.*\b(help|write|create|fix|debug)\b/,
+        /\b(error|bug|exception)\b.*\b(fix|debug|solve|repair)\b/
     ];
 
-    const reasoningKeywords = [
-        "analyze", "analyseer", "reasoning", "reason",
-        "compare", "vergelijk", "explain why",
-        "waarom", "strategie", "complex", "evaluate",
-        "evaluate", "stap voor stap", "solve", "oplossen"
+    // Herken expliciete redeneer- en analysevragen.
+    const reasoningPatterns = [
+        /\b(analyze|analyse|analyseer|reason|reasoning|evaluate)\b/,
+        /\b(why|waarom|explain why|leg uit waarom)\b/,
+        /\b(solve|oplossen|bereken|calculate)\b/,
+        /\b(step by step|stap voor stap)\b/,
+        /\b(strategy|strategie|logical reasoning|logisch redeneren)\b/
     ];
 
-    const containsKeyword = keywords =>
-        keywords.some(keyword => prompt.includes(keyword));
+    const matchesPattern = patterns =>
+        patterns.some(pattern => pattern.test(prompt));
 
-    if (containsKeyword(codingKeywords)) {
+    // Programmeeracties hebben voorrang op algemene redeneervragen.
+    if (matchesPattern(codingPatterns)) {
         return "coding";
     }
 
-    if (containsKeyword(reasoningKeywords)) {
+    if (matchesPattern(reasoningPatterns)) {
         return "reasoning";
     }
 

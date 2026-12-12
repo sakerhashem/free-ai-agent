@@ -36,12 +36,20 @@ async function askAgent(messages) {
     console.log(`Task classified as: ${taskType}`);
 
     // Beste model ophalen via historische benchmarkresultaten
-    const ranking = await getBenchmarkRanking(taskType);
     const benchmarks = await getAggregatedBenchmarks();
+
+    const ranking = await getBenchmarkRanking(
+        taskType,
+        async () => benchmarks
+    );
 
     const benchmarkMap = new Map(
         benchmarks
-            .filter(result => result.category === taskType)
+            .filter(result =>
+                result.category === taskType &&
+                Number.isFinite(result.benchmarkAgeInDays) &&
+                result.benchmarkAgeInDays >= 0
+            )
             .map(result => [
                 `${result.provider}:${result.model}`,
                 result
@@ -60,7 +68,14 @@ async function askAgent(messages) {
 
         const rankedModel = ranking.find(result =>
             result.provider === model.provider &&
-            result.model === model.id
+            result.model === model.id &&
+            Number.isFinite(result.overallScore) &&
+            Number.isFinite(result.confidenceScore) &&
+            Number.isFinite(result.reliabilityScore) &&
+            result.confidenceScore >= 0 &&
+            result.confidenceScore <= 100 &&
+            result.reliabilityScore >= 0 &&
+            result.reliabilityScore <= 100
         );
 
         if (!benchmark) {
@@ -89,7 +104,7 @@ async function askAgent(messages) {
     recentRankedModels.sort((a, b) => b.score - a.score);
     outdatedRankedModels.sort((a, b) => b.score - a.score);
 
-    sortedModels = [
+    const sortedModels = [
         ...recentRankedModels.map(item => item.model),
         ...recentLimitedModels,
         ...unknownModels,
