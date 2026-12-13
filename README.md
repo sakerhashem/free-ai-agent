@@ -266,6 +266,14 @@ The application includes scheduled background processes:
 - Scheduled benchmark execution.
 - Benchmark results persisted in PostgreSQL.
 
+## Persistent Task Worker
+
+The task worker runs as a separate process from the Express API. Start it locally from `backend` with `npm run worker`; in development use `npm run dev:worker`. It polls PostgreSQL for queued tasks, plans them through the existing AI Task Planner, and executes approved plans through the existing safe tool allowlist. It is not started by `server.js`.
+
+Configure `TASK_WORKER_POLL_INTERVAL_MS`, `TASK_WORKER_CONCURRENCY`, `TASK_WORKER_LEASE_DURATION_MS`, `TASK_WORKER_SHUTDOWN_TIMEOUT_MS`, and `TASK_WORKER_RETRY_BACKOFF_BASE_MS` to tune polling, bounded concurrency, leases, shutdown grace, and retry delay. Defaults and bounds are documented in `backend/.env.example` and enforced by the worker.
+
+The repository has no Render Blueprint configuration. To run persistently on Render, create a separate **Background Worker** service with root directory `backend` and start command `npm run worker`. Give it the same `DATABASE_URL` and provider API-key environment variables as the backend service. Do not start it as part of the web service process.
+
 ## Security
 
 The backend includes:

@@ -11,9 +11,31 @@ const taskFixture = () => ({
     title: "Research topic",
     description: "Research the topic and summarize findings.",
     status: "queued",
+    attempts: 0,
+    maxAttempts: 3,
+    workerId: null,
+    leaseExpiresAt: null,
+    nextRunAt: new Date(Date.now() - 1000),
     plan: null,
     steps: []
 });
+
+function matchesWhere(record, where) {
+    if (where.OR && !where.OR.some(part => matchesWhere(record, part))) return false;
+    for (const [key, condition] of Object.entries(where)) {
+        if (key === "OR") continue;
+        const value = record[key];
+        if (condition && typeof condition === "object" && !(condition instanceof Date)) {
+            if (Object.hasOwn(condition, "in") && !condition.in.includes(value)) return false;
+            if (Object.hasOwn(condition, "lt") && !(value < condition.lt)) return false;
+            if (Object.hasOwn(condition, "lte") && !(value <= condition.lte)) return false;
+            if (Object.hasOwn(condition, "not") && value === condition.not) return false;
+        } else if (value !== condition) {
+            return false;
+        }
+    }
+    return true;
+}
 
 function createFakePrisma({ failCreateMany = false } = {}) {
     const task = taskFixture();
@@ -32,7 +54,16 @@ function createFakePrisma({ failCreateMany = false } = {}) {
                 Object.assign(task, data);
                 task.steps = [...steps];
                 return task;
-            }
+            },
+            updateMany: async ({ where, data }) => {
+                const matches = task.id === where.id &&
+                    task.status === where.status &&
+                    (where.workerId === undefined || task.workerId === where.workerId);
+                if (!matches) return { count: 0 };
+                Object.assign(task, data);
+                return { count: 1 };
+            },
+            findUnique: async () => ({ ...task, steps: [...steps] })
         }
     };
 
@@ -42,11 +73,12 @@ function createFakePrisma({ failCreateMany = false } = {}) {
         agentTask: {
             findUnique: async () => ({ ...task, steps: [...steps] }),
             updateMany: async ({ where, data }) => {
-                const allowed = where.status.in
-                    ? where.status.in.includes(task.status)
-                    : task.status === where.status;
-                if (task.id !== where.id || !allowed) return { count: 0 };
-                Object.assign(task, data);
+                if (!matchesWhere(task, where)) return { count: 0 };
+                for (const [key, value] of Object.entries(data)) {
+                    task[key] = value && typeof value === "object" && Object.hasOwn(value, "increment")
+                        ? (task[key] || 0) + value.increment
+                        : value;
+                }
                 return { count: 1 };
             }
         },
@@ -98,6 +130,53 @@ test("validates and saves a plan before marking the task planned", async () => {
     assert.equal(prismaClient.steps[0].toolName, "web_search");
     assert.equal(prismaClient.steps[1].toolName, "analyze_text");
     assert.equal(prismaClient.task.plan.steps.length, 2);
+});
+
+test("worker planning claims the task with its lease and clears ownership when saved", async () => {
+    const prismaClient = createFakePrisma();
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async () => validResponse,
+        loggerInstance: silentLogger
+    });
+
+    const result = await planner.planTask(taskFixture(), {
+        workerId: "worker-planner",
+        leaseDurationMs: 30000
+    });
+
+    assert.equal(result.kind, "planned");
+    assert.equal(prismaClient.task.status, "planned");
+    assert.equal(prismaClient.task.attempts, 1);
+    assert.equal(prismaClient.task.workerId, null);
+    assert.equal(prismaClient.task.leaseExpiresAt, null);
+});
+
+test("worker planner can reclaim a planning task after its lease expires", async () => {
+    const task = {
+        ...taskFixture(),
+        status: "planning",
+        attempts: 1,
+        workerId: "crashed-worker",
+        leaseExpiresAt: new Date(Date.now() - 1000)
+    };
+    const prismaClient = createFakePrisma();
+    Object.assign(prismaClient.task, task);
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async () => validResponse,
+        loggerInstance: silentLogger
+    });
+
+    const result = await planner.planTask(task, {
+        workerId: "replacement-worker",
+        leaseDurationMs: 30000
+    });
+
+    assert.equal(result.kind, "planned");
+    assert.equal(prismaClient.task.attempts, 2);
+    assert.equal(prismaClient.task.status, "planned");
+    assert.equal(prismaClient.task.workerId, null);
 });
 
 test("planner prompt derives the exact execution allowlist and requires a tool for every step", () => {

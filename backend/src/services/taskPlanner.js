@@ -82,7 +82,7 @@ function createTaskPlanner({
     ),
     loggerInstance = logger
 } = {}) {
-    async function planTask(task) {
+    async function planTask(task, options = {}) {
         if (!task || typeof task.id !== "string" || !task.id) {
             throw new TypeError("An existing task with an id is required.");
         }
@@ -98,12 +98,44 @@ function createTaskPlanner({
             return { kind: "already_planned", task: currentTask };
         }
 
-        const claim = await prismaClient.agentTask.updateMany({
-            where: {
+        const workerId = typeof options.workerId === "string" && options.workerId.trim()
+            ? options.workerId.trim()
+            : null;
+        const leaseDurationMs = Number.isInteger(options.leaseDurationMs) && options.leaseDurationMs >= 1000
+            ? options.leaseDurationMs
+            : 60 * 1000;
+        const claimWhere = workerId
+            ? {
+                id: currentTask.id,
+                attempts: { lt: Number.isInteger(currentTask.maxAttempts) ? currentTask.maxAttempts : 3 },
+                nextRunAt: { lte: new Date() },
+                OR: [
+                    { status: { in: ["queued", "planning_failed"] } },
+                    {
+                        status: "planning",
+                        workerId: { not: null },
+                        OR: [
+                            { leaseExpiresAt: { lte: new Date() } },
+                            { leaseExpiresAt: null }
+                        ]
+                    }
+                ]
+            }
+            : {
                 id: currentTask.id,
                 status: { in: ["queued", "planning_failed"] }
-            },
-            data: { status: "planning", error: null }
+            };
+        const claim = await prismaClient.agentTask.updateMany({
+            where: claimWhere,
+            data: {
+                status: "planning",
+                error: null,
+                ...(workerId ? {
+                    workerId,
+                    leaseExpiresAt: new Date(Date.now() + leaseDurationMs),
+                    attempts: { increment: 1 }
+                } : {})
+            }
         });
 
         if (claim.count !== 1) {
@@ -146,9 +178,27 @@ function createTaskPlanner({
                     }))
                 });
 
-                return transaction.agentTask.update({
+                const finalized = await transaction.agentTask.updateMany({
+                    where: {
+                        id: currentTask.id,
+                        status: "planning",
+                        ...(workerId ? { workerId } : {})
+                    },
+                    data: {
+                        plan,
+                        status: "planned",
+                        error: null,
+                        workerId: null,
+                        leaseExpiresAt: null
+                    }
+                });
+
+                if (finalized.count !== 1) {
+                    throw new Error("Task planning lease was lost before the plan could be saved.");
+                }
+
+                return transaction.agentTask.findUnique({
                     where: { id: currentTask.id },
-                    data: { plan, status: "planned", error: null },
                     include: { steps: { orderBy: { stepNumber: "asc" } } }
                 });
             });
@@ -164,8 +214,17 @@ function createTaskPlanner({
 
             try {
                 await prismaClient.agentTask.updateMany({
-                    where: { id: currentTask.id, status: "planning" },
-                    data: { status: "planning_failed", error: errorMessage }
+                    where: {
+                        id: currentTask.id,
+                        status: "planning",
+                        ...(workerId ? { workerId } : {})
+                    },
+                    data: {
+                        status: "planning_failed",
+                        error: errorMessage,
+                        workerId: null,
+                        leaseExpiresAt: null
+                    }
                 });
             } catch (persistenceError) {
                 loggerInstance.error("Failed to persist task planning error", {

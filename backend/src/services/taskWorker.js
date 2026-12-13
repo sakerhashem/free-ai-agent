@@ -1,0 +1,448 @@
+const { randomUUID } = require("node:crypto");
+const prisma = require("../database/prismaClient");
+const planAgentTask = require("./taskPlanner");
+const executeAgentTask = require("./taskExecutionService");
+const { logger } = require("./logger");
+
+const DEFAULTS = Object.freeze({
+    pollingIntervalMs: 5000,
+    concurrency: 2,
+    leaseDurationMs: 120000,
+    shutdownTimeoutMs: 30000,
+    retryBackoffBaseMs: 5000,
+    retryBackoffMaxMs: 300000,
+    candidateBatchSize: 100
+});
+
+const LIMITS = Object.freeze({
+    pollingIntervalMs: [250, 60000],
+    concurrency: [1, 10],
+    leaseDurationMs: [5000, 900000],
+    shutdownTimeoutMs: [1000, 300000],
+    retryBackoffBaseMs: [500, 60000]
+});
+
+function parseBoundedInteger(value, defaultValue, min, max) {
+    if (value === undefined || value === null || String(value).trim() === "") {
+        return defaultValue;
+    }
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed)) return defaultValue;
+    return Math.min(Math.max(parsed, min), max);
+}
+
+function normalizeTaskIdFilter(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string") {
+        throw new TypeError("Worker taskIdFilter must be a string.");
+    }
+
+    const taskId = value.trim();
+    if (!taskId || taskId.length > 128) {
+        throw new TypeError("Worker taskIdFilter must contain 1 to 128 characters.");
+    }
+    return taskId;
+}
+
+function readTaskIdFilterFromArgs(args) {
+    if (!Array.isArray(args)) {
+        throw new TypeError("Worker arguments must be an array.");
+    }
+
+    let taskIdFilter = null;
+    for (let index = 0; index < args.length; index += 1) {
+        const argument = args[index];
+        let value;
+
+        if (argument === "--task-id") {
+            value = args[index + 1];
+            index += 1;
+        } else if (typeof argument === "string" && argument.startsWith("--task-id=")) {
+            value = argument.slice("--task-id=".length);
+        } else {
+            throw new TypeError(`Unsupported worker argument: ${String(argument)}`);
+        }
+
+        if (taskIdFilter !== null) {
+            throw new TypeError("Specify --task-id only once.");
+        }
+        if (value === undefined || value === null) {
+            throw new TypeError("--task-id requires a task id value.");
+        }
+        taskIdFilter = normalizeTaskIdFilter(value);
+    }
+    return taskIdFilter;
+}
+
+function readTaskWorkerConfig(env = process.env) {
+    return {
+        pollingIntervalMs: parseBoundedInteger(
+            env.TASK_WORKER_POLL_INTERVAL_MS,
+            DEFAULTS.pollingIntervalMs,
+            ...LIMITS.pollingIntervalMs
+        ),
+        concurrency: parseBoundedInteger(
+            env.TASK_WORKER_CONCURRENCY,
+            DEFAULTS.concurrency,
+            ...LIMITS.concurrency
+        ),
+        leaseDurationMs: parseBoundedInteger(
+            env.TASK_WORKER_LEASE_DURATION_MS,
+            DEFAULTS.leaseDurationMs,
+            ...LIMITS.leaseDurationMs
+        ),
+        shutdownTimeoutMs: parseBoundedInteger(
+            env.TASK_WORKER_SHUTDOWN_TIMEOUT_MS,
+            DEFAULTS.shutdownTimeoutMs,
+            ...LIMITS.shutdownTimeoutMs
+        ),
+        retryBackoffBaseMs: parseBoundedInteger(
+            env.TASK_WORKER_RETRY_BACKOFF_BASE_MS,
+            DEFAULTS.retryBackoffBaseMs,
+            ...LIMITS.retryBackoffBaseMs
+        ),
+        retryBackoffMaxMs: DEFAULTS.retryBackoffMaxMs,
+        candidateBatchSize: DEFAULTS.candidateBatchSize
+    };
+}
+
+function isTaskApproved(task) {
+    return !task.requiresApproval || task.approvalStatus === "approved";
+}
+
+function hasPendingStepApproval(task) {
+    return (task.steps || []).some(
+        step => step.requiresApproval && step.approvalStatus !== "approved"
+    );
+}
+
+function createTaskWorker({
+    prismaClient = prisma,
+    planTask = planAgentTask,
+    executeTask = executeAgentTask,
+    loggerInstance = logger,
+    config = readTaskWorkerConfig(),
+    taskIdFilter: requestedTaskIdFilter = null,
+    workerId = randomUUID(),
+    now = () => new Date(),
+    setTimeoutFn = setTimeout,
+    clearTimeoutFn = clearTimeout,
+    setIntervalFn = setInterval,
+    clearIntervalFn = clearInterval
+} = {}) {
+    const taskIdFilter = normalizeTaskIdFilter(requestedTaskIdFilter);
+    let started = false;
+    let stopping = false;
+    let pollTimer = null;
+    let heartbeatTimer = null;
+    let pollPromise = null;
+    let pollInFlight = false;
+    const activeTasks = new Map();
+
+    function taskLog(level, message, taskId, metadata = {}) {
+        loggerInstance[level](message, { taskId, workerId, ...metadata });
+    }
+
+    function runnableTasksQuery() {
+        const currentTime = now();
+        return {
+            where: {
+                ...(taskIdFilter ? { id: taskIdFilter } : {}),
+                nextRunAt: { lte: currentTime },
+                AND: [
+                    {
+                        OR: [
+                            { requiresApproval: false },
+                            { approvalStatus: "approved" }
+                        ]
+                    },
+                    {
+                        OR: [
+                            { status: { in: ["queued", "planning_failed", "planned", "execution_failed", "awaiting_approval"] } },
+                            {
+                                status: "planning",
+                                workerId: { not: null },
+                                OR: [
+                                    { leaseExpiresAt: { lte: currentTime } },
+                                    { leaseExpiresAt: null }
+                                ]
+                            },
+                            {
+                                status: "running",
+                                OR: [
+                                    { leaseExpiresAt: { lte: currentTime } },
+                                    { leaseExpiresAt: null }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            orderBy: [
+                { priority: "desc" },
+                { createdAt: "asc" }
+            ],
+            take: config.candidateBatchSize,
+            include: { steps: { orderBy: { stepNumber: "asc" } } }
+        };
+    }
+
+    async function scheduleFailureRetry(taskId, error) {
+        if (taskIdFilter && taskId !== taskIdFilter) return;
+
+        try {
+            const scopedTaskId = taskIdFilter || taskId;
+            const task = await prismaClient.agentTask.findUnique({ where: { id: scopedTaskId } });
+            if (!task || !["planning_failed", "execution_failed"].includes(task.status)) return;
+
+            const maxAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
+                ? task.maxAttempts
+                : 3;
+            const where = { id: scopedTaskId, status: task.status, workerId: null };
+
+            if (task.attempts >= maxAttempts) {
+                const message = `Maximum task attempts (${maxAttempts}) reached.`;
+                const update = await prismaClient.agentTask.updateMany({
+                    where,
+                    data: {
+                        status: "failed",
+                        error: message,
+                        failedAt: now(),
+                        leaseExpiresAt: null
+                    }
+                });
+                if (update.count === 1) {
+                    taskLog("error", "Task attempts exhausted", taskId, { status: "failed" });
+                }
+                return;
+            }
+
+            const backoffMs = Math.min(
+                config.retryBackoffBaseMs * (2 ** Math.max(task.attempts - 1, 0)),
+                config.retryBackoffMaxMs
+            );
+            const retryAt = new Date(now().getTime() + backoffMs);
+            await prismaClient.agentTask.updateMany({
+                where,
+                data: { nextRunAt: retryAt }
+            });
+            taskLog("warn", "Task scheduled for retry", taskId, {
+                status: task.status,
+                retryAt: retryAt.toISOString(),
+                error: String(error?.message || "Task failed.").slice(0, 1000)
+            });
+        } catch (scheduleError) {
+            taskLog("error", "Could not schedule task retry", taskId, { error: scheduleError });
+        }
+    }
+
+    async function processTask(task) {
+        const taskId = task.id;
+        if (taskIdFilter && taskId !== taskIdFilter) {
+            taskLog("warn", "Ignored task outside the configured worker scope", taskId, { status: task.status });
+            return;
+        }
+        taskLog("info", "Worker picked up task", taskId, { status: task.status });
+
+        try {
+            let currentTask = task;
+            if (["queued", "planning_failed", "planning"].includes(task.status)) {
+                const planning = await planTask(task, {
+                    workerId,
+                    leaseDurationMs: config.leaseDurationMs
+                });
+                taskLog("info", "Task planning returned", taskId, { status: planning.kind });
+
+                if (!planning.task || !["planned", "already_planned"].includes(planning.kind)) {
+                    return;
+                }
+                currentTask = planning.task;
+            }
+
+            if (stopping || !isTaskApproved(currentTask)) {
+                return;
+            }
+
+            const execution = await executeTask(taskId, {
+                workerId,
+                leaseDurationMs: config.leaseDurationMs,
+                respectNextRunAt: true
+            });
+            taskLog("info", "Task execution returned", taskId, { status: execution.kind });
+
+            if (execution.kind === "failed") {
+                await scheduleFailureRetry(taskId, new Error(execution.error || "Task execution failed."));
+            }
+        } catch (error) {
+            taskLog("error", "Worker task processing failed", taskId, { error });
+            await scheduleFailureRetry(taskId, error);
+        }
+    }
+
+    async function pollOnce() {
+        if (stopping || pollInFlight) return 0;
+        pollInFlight = true;
+
+        try {
+            const candidates = await prismaClient.agentTask.findMany(runnableTasksQuery());
+            if (stopping || !Array.isArray(candidates)) return 0;
+
+            let launched = 0;
+            for (const task of candidates) {
+                if (stopping || activeTasks.size >= config.concurrency) break;
+                if (!task?.id || activeTasks.has(task.id)) continue;
+
+                const maxAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
+                    ? task.maxAttempts
+                    : 3;
+                if (task.attempts >= maxAttempts) {
+                    await prismaClient.agentTask.updateMany({
+                        where: {
+                            ...(taskIdFilter ? { id: taskIdFilter } : { id: task.id }),
+                            status: task.status,
+                            attempts: { gte: maxAttempts }
+                        },
+                        data: {
+                            status: "failed",
+                            error: `Maximum task attempts (${maxAttempts}) reached.`,
+                            failedAt: now(),
+                            workerId: null,
+                            leaseExpiresAt: null
+                        }
+                    });
+                    taskLog("error", "Task attempts exhausted", task.id, { status: "failed" });
+                    continue;
+                }
+                if (!isTaskApproved(task)) continue;
+                if (task.status === "awaiting_approval" && hasPendingStepApproval(task)) continue;
+
+                const promise = Promise.resolve()
+                    .then(() => processTask(task))
+                    .finally(() => activeTasks.delete(task.id));
+                activeTasks.set(task.id, promise);
+                launched += 1;
+            }
+            return launched;
+        } catch (error) {
+            loggerInstance.error("Task worker polling failed", { workerId, error });
+            return 0;
+        } finally {
+            pollInFlight = false;
+        }
+    }
+
+    async function renewLeases() {
+        const taskIds = [...activeTasks.keys()];
+        if (stopping || taskIds.length === 0) return 0;
+
+        try {
+            const result = await prismaClient.agentTask.updateMany({
+                where: {
+                    id: { in: taskIdFilter ? taskIds.filter(id => id === taskIdFilter) : taskIds },
+                    workerId,
+                    status: { in: ["planning", "running"] }
+                },
+                data: { leaseExpiresAt: new Date(now().getTime() + config.leaseDurationMs) }
+            });
+            if (result.count > 0) {
+                loggerInstance.debug("Worker leases renewed", {
+                    workerId,
+                    activeTaskCount: result.count
+                });
+            }
+            return result.count;
+        } catch (error) {
+            loggerInstance.warn("Worker lease renewal failed", { workerId, error });
+            return 0;
+        }
+    }
+
+    function scheduleNextPoll(delay = config.pollingIntervalMs) {
+        if (stopping) return;
+        pollTimer = setTimeoutFn(() => {
+            pollTimer = null;
+            pollPromise = pollOnce().finally(() => {
+                pollPromise = null;
+                scheduleNextPoll();
+            });
+        }, delay);
+    }
+
+    function start() {
+        if (started) return controller;
+        started = true;
+        stopping = false;
+        heartbeatTimer = setIntervalFn(() => {
+            renewLeases();
+        }, Math.max(1000, Math.floor(config.leaseDurationMs / 3)));
+        loggerInstance.info("Task worker started", {
+            workerId,
+            pollingIntervalMs: config.pollingIntervalMs,
+            concurrency: config.concurrency,
+            leaseDurationMs: config.leaseDurationMs
+        });
+        scheduleNextPoll(0);
+        return controller;
+    }
+
+    async function stop({ timeoutMs = config.shutdownTimeoutMs } = {}) {
+        if (stopping) {
+            return { stopped: true, activeTaskIds: [...activeTasks.keys()] };
+        }
+
+        stopping = true;
+        if (pollTimer) clearTimeoutFn(pollTimer);
+        if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
+        pollTimer = null;
+        heartbeatTimer = null;
+
+        const draining = (async () => {
+            if (pollPromise) await pollPromise;
+            await Promise.allSettled([...activeTasks.values()]);
+        })();
+
+        let timeoutHandle;
+        const outcome = await Promise.race([
+            draining.then(() => "drained"),
+            new Promise(resolve => {
+                timeoutHandle = setTimeoutFn(() => resolve("timeout"), timeoutMs);
+            })
+        ]);
+        if (timeoutHandle) clearTimeoutFn(timeoutHandle);
+
+        const activeTaskIds = [...activeTasks.keys()];
+        loggerInstance.info(outcome === "drained"
+            ? "Task worker stopped gracefully"
+            : "Task worker shutdown timed out; active leases left for recovery", {
+            workerId,
+            activeTaskIds,
+            status: outcome
+        });
+        return { stopped: true, timedOut: outcome === "timeout", activeTaskIds };
+    }
+
+    const controller = {
+        start,
+        stop,
+        pollOnce,
+        renewLeases,
+        getState: () => ({
+            workerId,
+            taskIdFilter,
+            started,
+            stopping,
+            activeTaskIds: [...activeTasks.keys()]
+        })
+    };
+
+    return controller;
+}
+
+module.exports = createTaskWorker;
+module.exports.createTaskWorker = createTaskWorker;
+module.exports.readTaskWorkerConfig = readTaskWorkerConfig;
+module.exports.isTaskApproved = isTaskApproved;
+module.exports.hasPendingStepApproval = hasPendingStepApproval;
+module.exports.normalizeTaskIdFilter = normalizeTaskIdFilter;
+module.exports.readTaskIdFilterFromArgs = readTaskIdFilterFromArgs;
+module.exports.DEFAULTS = DEFAULTS;

@@ -1,0 +1,169 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const createTaskWorker = require("../../src/services/taskWorker");
+const { SAFE_TOOLS } = require("../../src/services/taskTools");
+
+const TEST_TASK_ID = "a813d304-e353-4e2b-8896-bf985972d55b";
+const ENABLED = process.env.RUN_ISOLATED_TASK_WORKER_INTEGRATION === "1";
+const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+const snapshotTasks = tasks => tasks
+    .map(task => ({
+        ...task,
+        leaseExpiresAt: task.leaseExpiresAt?.toISOString() ?? null,
+        nextRunAt: task.nextRunAt.toISOString(),
+        updatedAt: task.updatedAt.toISOString()
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+test("isolated worker executes only the explicitly configured existing test task", {
+    skip: !ENABLED,
+    timeout: 240000
+}, async () => {
+    require("dotenv").config();
+    const prisma = require("../../src/database/prismaClient");
+    const workerId = `isolated-integration-${randomUUID()}`;
+    let worker;
+
+    try {
+        const connectivity = await prisma.$queryRaw`SELECT 1 AS reachable`;
+        assert.equal(Number(connectivity[0].reachable), 1, "PostgreSQL must be reachable");
+
+        const initial = await prisma.agentTask.findUnique({
+            where: { id: TEST_TASK_ID },
+            include: { steps: { orderBy: { stepNumber: "asc" } } }
+        });
+        assert.ok(initial, "the explicitly named integration task must exist");
+        assert.ok(initial.steps.length > 0, "integration task must have persisted steps");
+        assert.ok(
+            initial.steps.every(step => Object.hasOwn(SAFE_TOOLS, step.toolName)),
+            "every step must use the existing safe tool allowlist"
+        );
+
+        const othersBefore = await prisma.agentTask.findMany({
+            where: { id: { not: TEST_TASK_ID } },
+            select: {
+                id: true,
+                status: true,
+                attempts: true,
+                workerId: true,
+                leaseExpiresAt: true,
+                progress: true,
+                nextRunAt: true,
+                updatedAt: true
+            }
+        });
+        const activeOtherTasks = othersBefore.filter(task =>
+            ["planning", "running"].includes(task.status) &&
+            task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > new Date()
+        );
+        assert.equal(activeOtherTasks.length, 0, "no other live task lease may be active during this integration test");
+
+        if (initial.status === "completed") {
+            assert.equal(initial.progress, 100);
+            assert.ok(initial.steps.every(step => step.status === "completed" && step.output !== null));
+            const apiResponse = await fetch(`http://127.0.0.1:${process.env.PORT || 5000}/api/tasks/${TEST_TASK_ID}`);
+            assert.equal(apiResponse.status, 200);
+            const apiBody = await apiResponse.json();
+            assert.equal(apiBody.task?.status, "completed");
+            const othersAfter = await prisma.agentTask.findMany({
+                where: { id: { not: TEST_TASK_ID } },
+                select: {
+                    id: true,
+                    status: true,
+                    attempts: true,
+                    workerId: true,
+                    leaseExpiresAt: true,
+                    progress: true,
+                    nextRunAt: true,
+                    updatedAt: true
+                }
+            });
+            assert.deepEqual(snapshotTasks(othersAfter), snapshotTasks(othersBefore));
+            return;
+        }
+
+        assert.equal(initial.status, "planned", "integration task must be planned before first execution");
+        assert.ok(initial.steps.every(step => step.status === "pending"), "all integration steps must be pending");
+
+        worker = createTaskWorker({
+            prismaClient: prisma,
+            workerId,
+            taskIdFilter: TEST_TASK_ID,
+            config: {
+                pollingIntervalMs: 250,
+                concurrency: 1,
+                leaseDurationMs: 6000,
+                shutdownTimeoutMs: 30000,
+                retryBackoffBaseMs: 500,
+                retryBackoffMaxMs: 300000,
+                candidateBatchSize: 10
+            }
+        });
+        assert.equal(worker.getState().taskIdFilter, TEST_TASK_ID);
+        worker.start();
+
+        const deadline = Date.now() + 180000;
+        let current = initial;
+        let observedLeaseOwner = false;
+        while (Date.now() < deadline) {
+            current = await prisma.agentTask.findUnique({
+                where: { id: TEST_TASK_ID },
+                include: { steps: { orderBy: { stepNumber: "asc" } } }
+            });
+            if (current?.workerId === workerId && current.leaseExpiresAt instanceof Date) {
+                observedLeaseOwner = true;
+            }
+            if (["completed", "failed", "cancelled", "awaiting_approval"].includes(current?.status)) break;
+            await wait(150);
+        }
+
+        assert.equal(current?.status, "completed", `worker should complete the test task; actual status: ${current?.status}`);
+        assert.equal(observedLeaseOwner, true, "workerId and lease should be persisted while the task is active");
+        assert.equal(current.progress, 100);
+        assert.ok(current.attempts > 0);
+        assert.equal(current.workerId, null, "completed task should release worker ownership");
+        assert.equal(current.leaseExpiresAt, null, "completed task should release its lease");
+        assert.ok(current.startedAt instanceof Date);
+        assert.ok(current.completedAt instanceof Date);
+        assert.ok(current.steps.every(step => step.status === "completed"));
+        assert.ok(current.steps.every(step => Object.hasOwn(SAFE_TOOLS, step.toolName)));
+        assert.ok(current.steps.every(step => step.output !== null && step.attempts > 0));
+        assert.ok(current.steps.every(step => step.startedAt instanceof Date && step.completedAt instanceof Date));
+        assert.deepEqual(
+            current.steps.map(step => step.stepNumber),
+            initial.steps.map(step => step.stepNumber),
+            "worker must preserve the existing ordered plan"
+        );
+
+        const apiResponse = await fetch(`http://127.0.0.1:${process.env.PORT || 5000}/api/tasks/${TEST_TASK_ID}`);
+        assert.equal(apiResponse.status, 200, "task detail API should return the completed task");
+        const apiBody = await apiResponse.json();
+        assert.equal(apiBody.success, true);
+        assert.equal(apiBody.task.id, TEST_TASK_ID);
+        assert.equal(apiBody.task.status, current.status);
+        assert.equal(apiBody.task.progress, current.progress);
+        assert.deepEqual(
+            apiBody.task.steps.map(step => ({ stepNumber: step.stepNumber, status: step.status, attempts: step.attempts })),
+            current.steps.map(step => ({ stepNumber: step.stepNumber, status: step.status, attempts: step.attempts }))
+        );
+
+        const othersAfter = await prisma.agentTask.findMany({
+            where: { id: { not: TEST_TASK_ID } },
+            select: {
+                id: true,
+                status: true,
+                attempts: true,
+                workerId: true,
+                leaseExpiresAt: true,
+                progress: true,
+                nextRunAt: true,
+                updatedAt: true
+            }
+        });
+        assert.deepEqual(snapshotTasks(othersAfter), snapshotTasks(othersBefore), "no other task may be changed by the isolated worker");
+    } finally {
+        if (worker) await worker.stop({ timeoutMs: 30000 });
+        await prisma.$disconnect();
+    }
+});

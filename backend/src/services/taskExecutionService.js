@@ -44,7 +44,7 @@ function createTaskExecutionService({
         });
     }
 
-    async function updateProgress(taskId, workerId, totalSteps, error = null) {
+    async function updateProgress(taskId, workerId, totalSteps, error = null, leaseDurationMs = LEASE_DURATION_MS) {
         const completedSteps = await prismaClient.agentTaskStep.count({
             where: { taskId, status: "completed" }
         });
@@ -57,7 +57,7 @@ function createTaskExecutionService({
             data: {
                 progress,
                 error,
-                leaseExpiresAt: new Date(now().getTime() + LEASE_DURATION_MS)
+                leaseExpiresAt: new Date(now().getTime() + leaseDurationMs)
             }
         });
     }
@@ -110,7 +110,7 @@ function createTaskExecutionService({
         return { tool, input: tool.validateInput(input) };
     }
 
-    async function executeStep(task, step, workerId) {
+    async function executeStep(task, step, workerId, leaseDurationMs) {
         if (step.requiresApproval && step.approvalStatus !== "approved") {
             return { kind: "approval_required", step };
         }
@@ -204,7 +204,13 @@ function createTaskExecutionService({
                 });
                 if (completed.count !== 1) return { kind: "cancelled" };
 
-                const progressUpdate = await updateProgress(task.id, workerId, task.steps.length);
+                const progressUpdate = await updateProgress(
+                    task.id,
+                    workerId,
+                    task.steps.length,
+                    null,
+                    leaseDurationMs
+                );
                 if (progressUpdate.count !== 1) return { kind: "cancelled" };
                 return { kind: "completed" };
             } catch (error) {
@@ -219,7 +225,7 @@ function createTaskExecutionService({
                         ...(retrying ? {} : { completedAt: now() })
                     }
                 });
-                await updateProgress(task.id, workerId, task.steps.length, message);
+                await updateProgress(task.id, workerId, task.steps.length, message, leaseDurationMs);
 
                 if (!retrying) return { kind: "failed", error: message, step };
                 await sleep(Math.min(RETRY_DELAY_BASE_MS * (2 ** (attempts - 1)), 2000));
@@ -229,7 +235,7 @@ function createTaskExecutionService({
         return { kind: "failed", error: "Step attempts exhausted.", step };
     }
 
-    async function executeTask(taskOrId) {
+    async function executeTask(taskOrId, options = {}) {
         const taskId = typeof taskOrId === "string" ? taskOrId : taskOrId?.id;
         if (typeof taskId !== "string" || !taskId) {
             throw new TypeError("An existing task id is required.");
@@ -265,8 +271,14 @@ function createTaskExecutionService({
         const maxTaskAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
             ? task.maxAttempts
             : 3;
-        const workerId = makeWorkerId();
-        const leaseExpiresAt = new Date(now().getTime() + LEASE_DURATION_MS);
+        const workerId = typeof options.workerId === "string" && options.workerId.trim()
+            ? options.workerId.trim()
+            : makeWorkerId();
+        const leaseDurationMs = Number.isInteger(options.leaseDurationMs) && options.leaseDurationMs >= 1000
+            ? options.leaseDurationMs
+            : LEASE_DURATION_MS;
+        const respectNextRunAt = options.respectNextRunAt === true;
+        const leaseExpiresAt = new Date(now().getTime() + leaseDurationMs);
 
         if (task.attempts >= maxTaskAttempts && task.status !== "running") {
             const message = `Maximum task attempts (${maxTaskAttempts}) reached.`;
@@ -281,6 +293,7 @@ function createTaskExecutionService({
             where: {
                 id: task.id,
                 attempts: { lt: maxTaskAttempts },
+                ...(respectNextRunAt ? { nextRunAt: { lte: now() } } : {}),
                 OR: [
                     { status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
                     {
@@ -353,7 +366,7 @@ function createTaskExecutionService({
                     return await pauseForApproval(task, step, workerId);
                 }
 
-                const execution = await executeStep(task, step, workerId);
+                const execution = await executeStep(task, step, workerId, leaseDurationMs);
                 if (execution.kind === "completed" || execution.kind === "already_completed") continue;
                 if (execution.kind === "cancelled") return response("cancelled", taskId);
                 if (execution.kind === "approval_required") {
