@@ -58,3 +58,17 @@ export async function getBenchmarkTrends() {
     const data = await response.json();
     return data.trends || [];
 }
+
+export async function runBenchmark() {
+    const response = await fetch(`${API_URL}/benchmarks/run`, {
+        method: "POST"
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.message || "Failed to run benchmark");
+    }
+
+    return data;
+}

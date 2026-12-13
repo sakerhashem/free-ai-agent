@@ -1,12 +1,18 @@
 
 const getAggregatedBenchmarks = require("./benchmarkAggregation");
 
-async function getBenchmarkRanking(taskType, benchmarkLoader = getAggregatedBenchmarks) {
-    const benchmarks = await benchmarkLoader();
+async function getBenchmarkRanking(
+    taskType,
+    benchmarkSource = getAggregatedBenchmarks
+) {
+    // Ondersteunt zowel een bestaande loaderfunctie als vooraf opgehaalde data.
+    const benchmarks = Array.isArray(benchmarkSource)
+        ? benchmarkSource
+        : await benchmarkSource();
 
     const categoryBenchmarks = benchmarks.filter(result =>
         result.category === taskType &&
-        result.totalTests >= 3 &&
+        result.totalTests >= 1 &&
         result.averageResponseTime !== null
     );
 
@@ -26,11 +32,9 @@ async function getBenchmarkRanking(taskType, benchmarkLoader = getAggregatedBenc
         const weightedTests = result.weightedTests;
         const weightedSuccessfulTests = result.weightedSuccessfulTests;
 
-        // Neutrale uitgangswaarde voor onvoldoende testgegevens
         const priorStrength = 4;
         const priorSuccessRate = 50;
 
-        // Betrouwbaarheid corrigeren op basis van het aantal gewogen tests
         const reliabilityScore =
             (
                 weightedSuccessfulTests +
@@ -38,7 +42,6 @@ async function getBenchmarkRanking(taskType, benchmarkLoader = getAggregatedBenc
             ) /
             (weightedTests + priorStrength) * 100;
 
-        // Indicatie van de hoeveelheid beschikbare testgegevens
         const confidenceScore =
             (weightedTests / (weightedTests + priorStrength)) * 100;
 

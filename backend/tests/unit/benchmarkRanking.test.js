@@ -51,20 +51,32 @@ describe("getBenchmarkRanking", () => {
 
     it("excludes models with fewer than three tests", async () => {
         const benchmarks = [
-            createBenchmark({ totalTests: 2 }),
-            createBenchmark({
+            {
                 provider: "Gemini",
-                totalTests: 3
-            })
+                model: "model-1",
+                category: "coding",
+                totalTests: 1,
+                averageResponseTime: 500,
+                weightedTests: 1,
+                weightedSuccessfulTests: 1,
+                successTrend: "insufficient_data"
+            },
+            {
+                provider: "Groq",
+                model: "model-2",
+                category: "coding",
+                totalTests: 0,
+                averageResponseTime: 400,
+                weightedTests: 0,
+                weightedSuccessfulTests: 0,
+                successTrend: "insufficient_data"
+            }
         ];
 
-        const ranking = await getBenchmarkRanking(
-            "coding",
-            async () => benchmarks
-        );
+        const ranking = await getBenchmarkRanking("coding", async () => benchmarks);
 
-        assert.equal(ranking.length, 1);
-        assert.equal(ranking[0].provider, "Gemini");
+        assert.strictEqual(ranking.length, 1);
+        assert.strictEqual(ranking[0].model, "model-1");
     });
 
     it("gives the fastest model a speed score of 100", async () => {

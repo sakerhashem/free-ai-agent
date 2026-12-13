@@ -24,6 +24,7 @@ const getFreeModelsWithStatus = require("./services/modelList");
 const getBenchmarkHistory = require("./services/benchmarkHistory");
 const getAggregatedBenchmarks = require("./services/benchmarkAggregation");
 const getBenchmarkRanking = require("./services/benchmarkRanking");
+const runBenchmarks = require("./services/benchmarkRunner");
 const { logger } = require("./services/logger");
 const { createSecurityMiddleware } = require("./middleware/security");
 
@@ -573,6 +574,36 @@ app.get("/api/models/stats", async (req, res) => {
     }
 });
 
+// Manually start a benchmark run
+app.post("/api/benchmarks/run", operationLimiter, async (req, res) => {
+    try {
+        const result = await runBenchmarks();
+
+        if (!result) {
+            return res.status(409).json({
+                success: false,
+                message: "A benchmark is already running."
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Benchmark completed successfully.",
+            benchmarkRun: result.benchmarkRun,
+            totalResults: result.results.length,
+            successfulResults: result.results.filter(
+                item => item.success
+            ).length
+        });
+    } catch (error) {
+        logger.error("Manual benchmark failed", { error });
+
+        res.status(500).json({
+            success: false,
+            message: "Benchmark execution failed."
+        });
+    }
+});
 
 // Benchmarkgeschiedenis ophalen
 // Geaggregeerde benchmarktrends ophalen
@@ -583,7 +614,7 @@ app.get("/api/benchmarks/trends", async (req, res) => {
         const categories = ["coding", "reasoning", "general"];
 
         const rankings = await Promise.all(
-            categories.map(category => getBenchmarkRanking(category))
+            categories.map(category => getBenchmarkRanking(category, trends))
         );
 
         const rankingMap = new Map();

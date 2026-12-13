@@ -1,6 +1,10 @@
 
 import { useEffect, useState } from "react";
-import { getBenchmarkHistory, getBenchmarkTrends } from "../services/modelService";
+import {
+    getBenchmarkHistory,
+    getBenchmarkTrends,
+    runBenchmark
+} from "../services/modelService";
 
 const CATEGORIES = ["coding", "reasoning", "general"];
 
@@ -18,7 +22,7 @@ function formatFreshness(ageInDays) {
 }
 
 function formatMilliseconds(milliseconds, fallback = "N/A") {
-    if ( milliseconds == null || !Number.isFinite(Number(milliseconds))) {
+    if (milliseconds == null || !Number.isFinite(Number(milliseconds))) {
         return fallback;
     }
 
@@ -29,18 +33,25 @@ function Benchmark() {
     const [history, setHistory] = useState([]);
     const [trends, setTrends] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [running, setRunning] = useState(false);
     const [error, setError] = useState(null);
+    const [message, setMessage] = useState(null);
+
+    async function fetchBenchmarkData() {
+        const [historyData, trendsData] = await Promise.all([
+            getBenchmarkHistory(),
+            getBenchmarkTrends()
+        ]);
+
+        setHistory(historyData);
+        setTrends(trendsData);
+    }
 
     useEffect(() => {
-        async function fetchBenchmarkData() {
+        async function loadData() {
             try {
-                const [historyData, trendsData] = await Promise.all([
-                    getBenchmarkHistory(),
-                    getBenchmarkTrends()
-                ]);
-
-                setHistory(historyData);
-                setTrends(trendsData);
+                await fetchBenchmarkData();
+                setError(null);
             } catch (error) {
                 setError(error.message);
             } finally {
@@ -48,15 +59,32 @@ function Benchmark() {
             }
         }
 
-        fetchBenchmarkData();
+        loadData();
     }, []);
+
+    async function handleRunBenchmark() {
+        try {
+            setRunning(true);
+            setError(null);
+            setMessage(null);
+
+            const result = await runBenchmark();
+
+            await fetchBenchmarkData();
+
+            setMessage(
+                result.message ||
+                `Benchmark completed successfully. ${result.successfulResults ?? 0}/${result.totalResults ?? 0} tests successful.`
+            );
+        } catch (error) {
+            setError(error.message);
+        } finally {
+            setRunning(false);
+        }
+    }
 
     if (loading) {
         return <p>Loading benchmark data...</p>;
-    }
-
-    if (error) {
-        return <p className="benchmark-error">Error: {error}</p>;
     }
 
     const totalTests = history.reduce(
@@ -104,6 +132,34 @@ function Benchmark() {
     return (
         <div className="benchmark-page">
             <h1>Benchmark Dashboard</h1>
+
+            <section className="benchmark-controls">
+                <button
+                    className="run-benchmark-button"
+                    onClick={handleRunBenchmark}
+                    disabled={running}
+                >
+                    {running ? "Running Benchmark..." : "Run Benchmark"}
+                </button>
+
+                {running && (
+                    <p className="benchmark-loading" role="status">
+                        Benchmark is running. Please wait...
+                    </p>
+                )}
+
+                {message && (
+                    <p className="benchmark-success" role="status">
+                        {message}
+                    </p>
+                )}
+
+                {error && (
+                    <p className="benchmark-error" role="alert">
+                        {error}
+                    </p>
+                )}
+            </section>
 
             <section className="benchmark-stats">
                 <div className="benchmark-stat-card">
