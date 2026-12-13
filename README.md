@@ -1,0 +1,306 @@
+# Free AI Agent
+
+A full-stack application that discovers, monitors, benchmarks, and compares free AI models across multiple providers. It also provides an AI chat interface that can use available models to answer user prompts.
+
+## Features
+
+### AI Providers
+- Google Gemini
+- Groq
+- OpenRouter
+- NVIDIA
+
+### Model Discovery and Monitoring
+- Automatically discovers available models from supported providers.
+- Identifies free models.
+- Checks model availability.
+- Caches model information.
+- Refreshes model data automatically every 30 minutes.
+- Displays model statistics and provider information.
+
+### AI Agent
+- Sends prompts to available AI models.
+- Supports multiple AI providers.
+- Provides an interactive chat interface.
+- Maintains conversation history in the frontend.
+
+### Benchmark System
+- Tests models across three categories:
+  - Coding
+  - Reasoning
+  - General
+- Calculates benchmark scores.
+- Compares model performance.
+- Tracks response times and test reliability.
+- Stores benchmark results in PostgreSQL.
+- Maintains benchmark history and performance trends.
+- Runs scheduled benchmarks.
+
+### Dashboard
+- Overview of available free models.
+- Model search and provider filtering.
+- Latest benchmark status and results.
+- Top-performing models by category.
+- Benchmark history and performance trends.
+
+## Technology Stack
+
+| Component | Technologies |
+|---|---|
+| Frontend | React 19, Vite 8 |
+| Routing | React Router |
+| Backend | Node.js, Express 5 |
+| Database | PostgreSQL |
+| ORM | Prisma 6 |
+| HTTP Client | Axios |
+| Scheduling | node-cron |
+| Security | Helmet, express-rate-limit |
+| Testing | Node.js built-in test runner |
+| Code Quality | ESLint |
+
+## Project Structure
+
+```text
+free-ai-agent/
+│
+├── backend/
+│   ├── prisma/
+│   │   ├── migrations/
+│   │   └── schema.prisma
+│   │
+│   ├── src/
+│   │   ├── generated/
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── ...
+│   │   └── server.js
+│   │
+│   ├── .env.example
+│   └── package.json
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── App.jsx
+│   │   └── App.css
+│   │
+│   └── package.json
+│
+└── README.md
+```
+
+## Requirements
+
+Before installing the project, make sure you have:
+
+- Node.js
+- Corepack
+- PostgreSQL
+- Git
+- API keys for the providers you want to use
+
+## Installation
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/SakerHashem/free-ai-agent.git
+cd free-ai-agent
+```
+
+### 2. Install backend dependencies
+
+```bash
+cd backend
+corepack npm install
+```
+
+### 3. Configure environment variables
+
+Create a `.env` file inside the `backend` directory.
+
+Use `.env.example` as a template:
+
+```env
+PORT=5000
+
+DATABASE_URL="postgresql://USERNAME:PASSWORD@localhost:5432/free_ai_agent?schema=public"
+
+GEMINI_API_KEY=
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+NVIDIA_API_KEY=
+```
+
+Replace the database credentials with your local PostgreSQL credentials.
+
+Add the API keys for the providers you want to use.
+
+**Important:** Never commit your `.env` file or expose your API keys publicly.
+
+### 4. Create the PostgreSQL database
+
+Create a PostgreSQL database named:
+
+```text
+free_ai_agent
+```
+
+Make sure the database connection string in `.env` matches your PostgreSQL configuration.
+
+### 5. Generate Prisma Client and run migrations
+
+From the `backend` directory:
+
+```bash
+corepack npm exec prisma -- generate
+corepack npm exec prisma -- migrate deploy
+```
+
+These commands generate the Prisma Client and apply the existing database migrations.
+
+For local development, use `migrate dev` when creating new schema migrations:
+
+```bash
+corepack npm exec prisma -- migrate dev
+```
+
+### 6. Start the backend
+
+From the `backend` directory:
+
+```bash
+corepack npm run dev
+```
+
+The backend runs at:
+
+```text
+http://localhost:5000
+```
+
+### 7. Install frontend dependencies
+
+Open another terminal:
+
+```bash
+cd frontend
+corepack npm install
+```
+
+### 8. Start the frontend
+
+```bash
+corepack npm run dev
+```
+
+The frontend runs at:
+
+```text
+http://localhost:5173
+```
+
+## API Endpoints
+
+The backend exposes the following main API endpoints:
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/models/stats` | Retrieve model statistics |
+| GET | `/api/models/free` | Retrieve available free models |
+| POST | `/api/models/refresh` | Refresh model information |
+| POST | `/api/agent/ask` | Send a conversation to the AI Agent |
+| GET | `/api/benchmarks/history` | Retrieve benchmark history |
+| GET | `/api/benchmarks/trends` | Retrieve benchmark performance trends |
+
+All API endpoints use the backend base URL:
+
+```text
+http://localhost:5000/api
+```
+
+## Testing
+
+### Backend tests
+
+From the `backend` directory:
+
+```bash
+corepack npm test
+```
+
+### Frontend linting
+
+From the `frontend` directory:
+
+```bash
+corepack npm run lint
+```
+
+### Frontend production build
+
+```bash
+corepack npm run build
+```
+
+### Preview production build
+
+```bash
+corepack npm run preview
+```
+
+## Automated Processes
+
+The application includes scheduled background processes:
+
+- Model discovery and refresh every 30 minutes.
+- Scheduled benchmark execution.
+- Benchmark results persisted in PostgreSQL.
+
+## Security
+
+The backend includes:
+
+- Helmet security headers.
+- Rate limiting.
+- CORS configuration.
+- Request body size limits.
+- Input validation.
+- Environment-based API key configuration.
+
+## Production Deployment
+
+The application is currently configured for local development.
+
+Before deploying to production, configure:
+
+- Production PostgreSQL database.
+- Production environment variables.
+- Backend hosting and API URL.
+- Frontend hosting and production API connection.
+- Database migrations.
+- HTTPS and production CORS settings.
+
+Never expose provider API keys in frontend code.
+
+## Project Goals
+
+This project was built to explore and demonstrate:
+
+- Full-stack application development.
+- REST API design.
+- Integration with multiple AI providers.
+- AI model discovery and comparison.
+- Automated benchmarking.
+- PostgreSQL database design.
+- Background scheduling.
+- Backend security and testing.
+- React dashboard development.
+
+## Author
+
+**Saker Hashem**
+
+GitHub: [@SakerHashem](https://github.com/SakerHashem)
