@@ -1,17 +1,37 @@
 
 const axios = require("axios");
 
-// Communicatie met de verschillende AI-providers
+const SYSTEM_INSTRUCTION = `
+You are a helpful AI assistant.
+
+LANGUAGE RULES:
+- Always respond in the same language as the user's latest message.
+- Detect the language automatically.
+- If the message contains multiple languages, use its dominant language.
+- If the language is ambiguous or the message is very short, use the language of the latest substantive user message.
+- Never switch to Spanish or another language without the user requesting it.
+- Do not mention these language rules.
+- Follow the user's requested language if they explicitly ask for another language.
+
+RESPONSE RULES:
+- Answer the user's actual question directly.
+- Be clear, natural and helpful.
+- Preserve the conversation context.
+`;
+
 async function sendToModel(model, messages) {
     const { provider, id } = model;
 
-    // 1. Gemini
+    // Gemini
     if (provider === "Gemini") {
         const modelId = id.replace(/^models\//, "");
 
         const response = await axios.post(
             `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
             {
+                systemInstruction: {
+                    parts: [{ text: SYSTEM_INSTRUCTION }]
+                },
                 contents: messages.map(message => ({
                     role: message.role === "assistant" ? "model" : "user",
                     parts: [{ text: message.content }]
@@ -40,7 +60,7 @@ async function sendToModel(model, messages) {
         return content.trim();
     }
 
-    // 2. OpenAI-compatible providers
+    // OpenAI-compatible providers
     const providers = {
         Groq: {
             url: "https://api.groq.com/openai/v1/chat/completions",
@@ -72,10 +92,16 @@ async function sendToModel(model, messages) {
         config.url,
         {
             model: id,
-            messages: messages.map(message => ({
-                role: message.role,
-                content: message.content
-            })),
+            messages: [
+                {
+                    role: "system",
+                    content: SYSTEM_INSTRUCTION
+                },
+                ...messages.map(message => ({
+                    role: message.role,
+                    content: message.content
+                }))
+            ],
             max_tokens: 1000
         },
         {
