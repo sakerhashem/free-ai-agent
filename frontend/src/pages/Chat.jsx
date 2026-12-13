@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useChat } from "../context/ChatContext";
+import { useChat } from "../context/useChat";
 
 function Chat() {
     const [prompt, setPrompt] = useState("");

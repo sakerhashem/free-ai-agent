@@ -1,8 +1,7 @@
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { askAgent } from "../services/agentService";
-
-const ChatContext = createContext(null);
+import { ChatContext } from "./chatContextDefinition";
 
 function createConversation() {
     return {
@@ -217,14 +216,4 @@ export function ChatProvider({ children }) {
             {children}
         </ChatContext.Provider>
     );
-}
-
-export function useChat() {
-    const context = useContext(ChatContext);
-
-    if (!context) {
-        throw new Error("useChat must be used inside ChatProvider");
-    }
-
-    return context;
 }
