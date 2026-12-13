@@ -214,6 +214,13 @@ The backend exposes the following main API endpoints:
 | POST | `/api/agent/ask` | Send a conversation to the AI Agent |
 | GET | `/api/benchmarks/history` | Retrieve benchmark history |
 | GET | `/api/benchmarks/trends` | Retrieve benchmark performance trends |
+| POST | `/api/tasks` | Create an AgentTask |
+| POST | `/api/tasks/:id/plan` | Generate and persist a validated task plan |
+| POST | `/api/tasks/:id/execute` | Execute a persisted plan through the safe tool allowlist |
+| GET | `/api/tasks/:id` | Retrieve a task and its steps |
+| PATCH | `/api/tasks/:id/cancel` | Cancel a task |
+
+Task execution is manually triggered and runs steps sequentially. The initial allowlist contains read-only Wikipedia search (`web_search`) and local text analysis (`analyze_text`); unsupported tools and unapproved steps are blocked. No background task worker is started by this endpoint.
 
 All API endpoints use the backend base URL:
 

@@ -1,0 +1,194 @@
+const prisma = require("../database/prismaClient");
+const askAgent = require("./aiAgent");
+const { logger } = require("./logger");
+const { SAFE_TOOLS } = require("./taskTools");
+
+const ALLOWED_TOOL_NAMES = Object.freeze(Object.keys(SAFE_TOOLS));
+
+const PLANNER_SYSTEM_INSTRUCTION = `You are a task planning assistant. Create a safe, practical plan for the user's task.
+Return only valid JSON with this shape: {"steps":[{"stepNumber":1,"title":"...","description":"...","toolName":"web_search"}]}
+Create between 1 and 20 steps in execution order. Each step must have a sequential stepNumber starting at 1, a concise title, an actionable description, and a required toolName selected from this exact allowlist: ${ALLOWED_TOOL_NAMES.map(name => `"${name}"`).join(", ")}.
+Use "web_search" only for read-only source lookup. Use "analyze_text" for local text analysis, comparison, extraction, and organizing findings. Every returned step must have a valid toolName; never omit it, set it to null, or invent an alias. If the task cannot be safely represented using these tools, return {"steps":[]} so the plan is rejected. Never provide tool input, code, shell commands, URLs to fetch, or instructions to call arbitrary services. Do not claim to execute steps. Never include live trading, purchases, publishing, sending messages, or other consequential external actions as executable steps; describe research or preparation only and flag that human approval will be needed before such actions.`;
+
+function parsePlanResponse(response) {
+    const raw = typeof response === "string"
+        ? response
+        : response?.answer;
+
+    if (typeof raw !== "string" || !raw.trim()) {
+        throw new TypeError("Planner returned an empty response.");
+    }
+
+    const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    let parsed;
+
+    try {
+        parsed = JSON.parse(cleaned);
+    } catch {
+        throw new TypeError("Planner response was not valid JSON.");
+    }
+
+    const steps = Array.isArray(parsed) ? parsed : parsed?.steps;
+
+    if (!Array.isArray(steps) || steps.length === 0) {
+        throw new TypeError("Planner must return at least one step.");
+    }
+
+    if (steps.length > 20) {
+        throw new TypeError("Planner cannot return more than 20 steps.");
+    }
+
+    return steps.map((step, index) => {
+        if (!step || typeof step !== "object" || Array.isArray(step)) {
+            throw new TypeError(`Planner step ${index + 1} is invalid.`);
+        }
+
+        if (step.stepNumber !== index + 1) {
+            throw new TypeError("Planner step numbers must be sequential, starting at 1.");
+        }
+
+        if (typeof step.title !== "string" || !step.title.trim() || step.title.trim().length > 160) {
+            throw new TypeError(`Planner step ${index + 1} has an invalid title.`);
+        }
+
+        if (typeof step.description !== "string" || !step.description.trim() || step.description.trim().length > 2000) {
+            throw new TypeError(`Planner step ${index + 1} has an invalid description.`);
+        }
+
+        if (
+            typeof step.toolName !== "string" ||
+            !ALLOWED_TOOL_NAMES.includes(step.toolName)
+        ) {
+            throw new TypeError(
+                `Planner step ${index + 1} must specify a toolName from the allowed tools: ${ALLOWED_TOOL_NAMES.join(", ")}.`
+            );
+        }
+
+        return {
+            stepNumber: index + 1,
+            title: step.title.trim(),
+            description: step.description.trim(),
+            toolName: step.toolName,
+            status: "pending"
+        };
+    });
+}
+
+function createTaskPlanner({
+    prismaClient = prisma,
+    generatePlan = async task => askAgent(
+        [{ role: "user", content: `Task title: ${task.title}\n\nTask description:\n${task.description}` }],
+        { systemInstruction: PLANNER_SYSTEM_INSTRUCTION, maxTokens: 2000 }
+    ),
+    loggerInstance = logger
+} = {}) {
+    async function planTask(task) {
+        if (!task || typeof task.id !== "string" || !task.id) {
+            throw new TypeError("An existing task with an id is required.");
+        }
+
+        const currentTask = await prismaClient.agentTask.findUnique({
+            where: { id: task.id },
+            include: { steps: true }
+        });
+
+        if (!currentTask) return { kind: "not_found" };
+
+        if (currentTask.status === "planned" || currentTask.steps?.length || currentTask.plan) {
+            return { kind: "already_planned", task: currentTask };
+        }
+
+        const claim = await prismaClient.agentTask.updateMany({
+            where: {
+                id: currentTask.id,
+                status: { in: ["queued", "planning_failed"] }
+            },
+            data: { status: "planning", error: null }
+        });
+
+        if (claim.count !== 1) {
+            const latestTask = await prismaClient.agentTask.findUnique({
+                where: { id: currentTask.id },
+                include: { steps: true }
+            });
+
+            return {
+                kind: latestTask?.status === "planned" ? "already_planned" : "in_progress",
+                task: latestTask
+            };
+        }
+
+        try {
+            const generationResult = await generatePlan(currentTask);
+            const steps = parsePlanResponse(generationResult);
+            const plan = {
+                steps,
+                ...(typeof generationResult?.provider === "string"
+                    ? { provider: generationResult.provider }
+                    : {}),
+                ...(typeof generationResult?.model === "string"
+                    ? { model: generationResult.model }
+                    : {}),
+                ...(typeof generationResult?.taskType === "string"
+                    ? { taskType: generationResult.taskType }
+                    : {})
+            };
+
+            const plannedTask = await prismaClient.$transaction(async transaction => {
+                await transaction.agentTaskStep.createMany({
+                    data: steps.map(step => ({
+                        taskId: currentTask.id,
+                        stepNumber: step.stepNumber,
+                        title: step.title,
+                        description: step.description,
+                        toolName: step.toolName,
+                        status: step.status
+                    }))
+                });
+
+                return transaction.agentTask.update({
+                    where: { id: currentTask.id },
+                    data: { plan, status: "planned", error: null },
+                    include: { steps: { orderBy: { stepNumber: "asc" } } }
+                });
+            });
+
+            loggerInstance.info("Agent task planned", {
+                taskId: currentTask.id,
+                stepCount: steps.length
+            });
+
+            return { kind: "planned", task: plannedTask };
+        } catch (error) {
+            const errorMessage = String(error?.message || "Task planning failed.").slice(0, 2000);
+
+            try {
+                await prismaClient.agentTask.updateMany({
+                    where: { id: currentTask.id, status: "planning" },
+                    data: { status: "planning_failed", error: errorMessage }
+                });
+            } catch (persistenceError) {
+                loggerInstance.error("Failed to persist task planning error", {
+                    taskId: currentTask.id,
+                    error: persistenceError
+                });
+            }
+
+            loggerInstance.error("Agent task planning failed", {
+                taskId: currentTask.id,
+                error
+            });
+            throw error;
+        }
+    }
+
+    return { planTask };
+}
+
+const defaultPlanner = createTaskPlanner();
+
+module.exports = defaultPlanner.planTask;
+module.exports.createTaskPlanner = createTaskPlanner;
+module.exports.parsePlanResponse = parsePlanResponse;
+module.exports.PLANNER_SYSTEM_INSTRUCTION = PLANNER_SYSTEM_INSTRUCTION;
+module.exports.ALLOWED_TOOL_NAMES = ALLOWED_TOOL_NAMES;

@@ -19,8 +19,15 @@ RESPONSE RULES:
 - Preserve the conversation context.
 `;
 
-async function sendToModel(model, messages) {
+async function sendToModel(model, messages, options = {}) {
     const { provider, id } = model;
+    const systemInstruction =
+        typeof options.systemInstruction === "string"
+            ? options.systemInstruction
+            : SYSTEM_INSTRUCTION;
+    const maxTokens = Number.isInteger(options.maxTokens) && options.maxTokens > 0
+        ? options.maxTokens
+        : 1000;
 
     // Gemini
     if (provider === "Gemini") {
@@ -30,14 +37,14 @@ async function sendToModel(model, messages) {
             `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`,
             {
                 systemInstruction: {
-                    parts: [{ text: SYSTEM_INSTRUCTION }]
+                    parts: [{ text: systemInstruction }]
                 },
                 contents: messages.map(message => ({
                     role: message.role === "assistant" ? "model" : "user",
                     parts: [{ text: message.content }]
                 })),
                 generationConfig: {
-                    maxOutputTokens: 1000
+                    maxOutputTokens: maxTokens
                 }
             },
             {
@@ -95,14 +102,14 @@ async function sendToModel(model, messages) {
             messages: [
                 {
                     role: "system",
-                    content: SYSTEM_INSTRUCTION
+                    content: systemInstruction
                 },
                 ...messages.map(message => ({
                     role: message.role,
                     content: message.content
                 }))
             ],
-            max_tokens: 1000
+            max_tokens: maxTokens
         },
         {
             headers: {

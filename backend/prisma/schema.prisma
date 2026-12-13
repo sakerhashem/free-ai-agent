@@ -6,6 +6,7 @@
 
 
 
+
 generator client {
   provider = "prisma-client-js"
   output   = "../src/generated/prisma"
@@ -17,35 +18,35 @@ datasource db {
 }
 
 model AIModel {
-  id            String       @id @default(uuid())
-  provider      String
-  modelId       String
-  name          String?
-  description   String?
-  contextLength Int?
-  pricing       Json?
-  pricingStatus String?
+  id                String            @id @default(uuid())
+  provider          String
+  modelId           String
+  name              String?
+  description       String?
+  contextLength     Int?
+  pricing           Json?
+  pricingStatus     String?
 
-  checks        ModelCheck[]
+  checks            ModelCheck[]
   benchmarkResults BenchmarkResult[]
 
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
   @@unique([provider, modelId])
   @@index([pricingStatus])
 }
 
 model ModelCheck {
-  id          String   @id @default(uuid())
-  aiModelId   String
-  available   Boolean
-  status      String
-  error       String?
-  httpStatus  Int?
-  checkedAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  aiModelId  String
+  available  Boolean
+  status     String
+  error      String?
+  httpStatus Int?
+  checkedAt  DateTime @default(now())
 
-  aiModel     AIModel  @relation(fields: [aiModelId], references: [id], onDelete: Cascade)
+  aiModel    AIModel  @relation(fields: [aiModelId], references: [id], onDelete: Cascade)
 
   @@index([aiModelId, checkedAt])
   @@index([available])
@@ -85,6 +86,74 @@ model BenchmarkResult {
 
   @@index([benchmarkRunId, category])
   @@index([aiModelId, createdAt])
+}
+
+model AgentTask {
+  id              String          @id @default(uuid())
+  title           String
+  description     String
+
+  status          String          @default("queued")
+  priority        Int             @default(0)
+  progress        Int             @default(0)
+
+  plan            Json?
+  result          Json?
+  error           String?
+
+  requiresApproval Boolean        @default(false)
+  approvalStatus  String          @default("not_required")
+
+  attempts        Int             @default(0)
+  maxAttempts     Int             @default(3)
+
+  workerId        String?
+  leaseExpiresAt  DateTime?
+  nextRunAt       DateTime        @default(now())
+
+  startedAt       DateTime?
+  completedAt     DateTime?
+  failedAt        DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  steps           AgentTaskStep[]
+
+  @@index([status, priority, createdAt])
+  @@index([status, nextRunAt])
+  @@index([workerId, leaseExpiresAt])
+}
+
+model AgentTaskStep {
+  id               String    @id @default(uuid())
+  taskId           String
+  stepNumber       Int
+
+  title            String
+  description      String
+  toolName         String?
+
+  status           String    @default("pending")
+  input            Json?
+  output           Json?
+  error            String?
+
+  requiresApproval Boolean   @default(false)
+  approvalStatus   String    @default("not_required")
+
+  attempts         Int       @default(0)
+  maxAttempts      Int       @default(3)
+
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  task             AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, stepNumber])
+  @@index([taskId, status])
+  @@index([status])
 }
 
 

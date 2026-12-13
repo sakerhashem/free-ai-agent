@@ -10,7 +10,7 @@ const { logger } = require("./logger");
 const validateAgentMessages = require("./validateAgentMessages");
 
 // Centrale AI-agent
-async function askAgent(messages) {
+async function askAgent(messages, modelOptions = {}) {
     if (!Array.isArray(messages) || messages.length === 0) {
         throw new Error("Conversation messages are required");
     }
@@ -66,7 +66,7 @@ async function askAgent(messages) {
         try {
             logger.info("Trying model", { provider: model.provider, model: model.id });
 
-            const answer = await sendToModel(model, messages);
+            const answer = await sendToModel(model, messages, modelOptions);
 
             clearModelCooldown(model);
 

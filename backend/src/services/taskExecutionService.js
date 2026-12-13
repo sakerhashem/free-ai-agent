@@ -1,0 +1,420 @@
+const { randomUUID } = require("node:crypto");
+const prisma = require("../database/prismaClient");
+const { SAFE_TOOLS } = require("./taskTools");
+const { logger } = require("./logger");
+
+const LEASE_DURATION_MS = 60 * 1000;
+const RETRY_DELAY_BASE_MS = 250;
+const MAX_OUTPUT_BYTES = 20 * 1024;
+
+function safeErrorMessage(error) {
+    return String(error?.message || "Step execution failed.").slice(0, 2000);
+}
+
+function createTaskExecutionService({
+    prismaClient = prisma,
+    tools = SAFE_TOOLS,
+    loggerInstance = logger,
+    makeWorkerId = randomUUID,
+    sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+    now = () => new Date()
+} = {}) {
+    async function readTask(taskId, includeSteps = true) {
+        return prismaClient.agentTask.findUnique({
+            where: { id: taskId },
+            ...(includeSteps ? { include: { steps: { orderBy: { stepNumber: "asc" } } } } : {})
+        });
+    }
+
+    async function response(kind, taskId, extra = {}) {
+        const task = await readTask(taskId);
+        return { kind, task, ...extra };
+    }
+
+    async function releaseTask(taskId, workerId, status, error = null) {
+        await prismaClient.agentTask.updateMany({
+            where: { id: taskId, status: "running", workerId },
+            data: {
+                status,
+                error,
+                workerId: null,
+                leaseExpiresAt: null,
+                ...(status === "execution_failed" ? { failedAt: now() } : {})
+            }
+        });
+    }
+
+    async function updateProgress(taskId, workerId, totalSteps, error = null) {
+        const completedSteps = await prismaClient.agentTaskStep.count({
+            where: { taskId, status: "completed" }
+        });
+        const progress = totalSteps === 0
+            ? 0
+            : Math.floor((completedSteps / totalSteps) * 100);
+
+        return prismaClient.agentTask.updateMany({
+            where: { id: taskId, status: "running", workerId },
+            data: {
+                progress,
+                error,
+                leaseExpiresAt: new Date(now().getTime() + LEASE_DURATION_MS)
+            }
+        });
+    }
+
+    async function pauseForApproval(task, step, workerId) {
+        await prismaClient.agentTaskStep.updateMany({
+            where: { id: step.id, status: { in: ["pending", "retrying", "running"] } },
+            data: { status: "awaiting_approval" }
+        });
+        await releaseTask(task.id, workerId, "awaiting_approval", null);
+        return response("approval_required", task.id, { stepNumber: step.stepNumber });
+    }
+
+    async function failTask(task, workerId, message, step = null) {
+        if (step) {
+            await prismaClient.agentTaskStep.updateMany({
+                where: { id: step.id, status: { in: ["pending", "retrying", "running", "awaiting_approval", "failed"] } },
+                data: {
+                    status: "failed",
+                    error: message,
+                    completedAt: now()
+                }
+            });
+        }
+        await releaseTask(task.id, workerId, "execution_failed", message);
+        return response("failed", task.id, {
+            ...(step ? { stepNumber: step.stepNumber } : {}),
+            error: message
+        });
+    }
+
+    function prepareToolInput(step) {
+        if (typeof step.toolName !== "string" || !Object.hasOwn(tools, step.toolName)) {
+            throw new TypeError(`Tool is not allowed: ${String(step.toolName)}`);
+        }
+
+        const tool = tools[step.toolName];
+        const input = step.input ?? (
+            step.toolName === "web_search"
+                ? { query: step.description }
+                : step.toolName === "analyze_text"
+                    ? { text: step.description }
+                    : null
+        );
+
+        if (!input || typeof tool.validateInput !== "function" || typeof tool.execute !== "function") {
+            throw new TypeError(`Tool configuration is invalid: ${step.toolName}`);
+        }
+
+        return { tool, input: tool.validateInput(input) };
+    }
+
+    async function executeStep(task, step, workerId) {
+        if (step.requiresApproval && step.approvalStatus !== "approved") {
+            return { kind: "approval_required", step };
+        }
+
+        let prepared;
+        try {
+            prepared = prepareToolInput(step);
+        } catch (error) {
+            return { kind: "failed", error: safeErrorMessage(error), step };
+        }
+
+        let attempts = Number.isInteger(step.attempts) ? step.attempts : 0;
+        const maxAttempts = Number.isInteger(step.maxAttempts) && step.maxAttempts > 0
+            ? step.maxAttempts
+            : 3;
+
+        if (attempts >= maxAttempts) {
+            return {
+                kind: "failed",
+                error: `Maximum attempts (${maxAttempts}) reached for step ${step.stepNumber}.`,
+                step
+            };
+        }
+
+        while (attempts < maxAttempts) {
+            const latestTask = await readTask(task.id, false);
+            if (!latestTask || latestTask.status === "cancelled") {
+                await prismaClient.agentTaskStep.updateMany({
+                    where: { id: step.id, status: { in: ["pending", "retrying", "running"] } },
+                    data: { status: "cancelled" }
+                });
+                return { kind: "cancelled" };
+            }
+
+            if (latestTask.requiresApproval && latestTask.approvalStatus !== "approved") {
+                return { kind: "approval_required", step };
+            }
+
+            const claim = await prismaClient.agentTaskStep.updateMany({
+                where: {
+                    id: step.id,
+                    status: { in: ["pending", "retrying", "awaiting_approval", "running", "failed"] },
+                    attempts: { lt: maxAttempts }
+                },
+                data: {
+                    status: "running",
+                    attempts: { increment: 1 },
+                    startedAt: now(),
+                    error: null
+                }
+            });
+
+            if (claim.count !== 1) {
+                const currentStep = await prismaClient.agentTaskStep.findUnique({ where: { id: step.id } });
+                if (currentStep?.status === "completed") return { kind: "already_completed" };
+                if (currentStep?.status === "cancelled") return { kind: "cancelled" };
+                if (currentStep && currentStep.attempts >= maxAttempts) {
+                    return {
+                        kind: "failed",
+                        error: `Maximum attempts (${maxAttempts}) reached for step ${step.stepNumber}.`,
+                        step: currentStep
+                    };
+                }
+                return { kind: "in_progress" };
+            }
+
+            attempts += 1;
+
+            try {
+                const output = await prepared.tool.execute(prepared.input, {
+                    task: { id: task.id, title: task.title },
+                    step: { id: step.id, stepNumber: step.stepNumber }
+                });
+                const serializedOutput = JSON.stringify(output);
+                if (serializedOutput === undefined || Buffer.byteLength(serializedOutput) > MAX_OUTPUT_BYTES) {
+                    throw new Error("Tool output is invalid or exceeds the storage limit.");
+                }
+
+                const latestAfterTool = await readTask(task.id, false);
+                if (!latestAfterTool || latestAfterTool.status === "cancelled") {
+                    await prismaClient.agentTaskStep.updateMany({
+                        where: { id: step.id, status: "running" },
+                        data: { status: "cancelled", output, completedAt: now() }
+                    });
+                    return { kind: "cancelled" };
+                }
+
+                const completed = await prismaClient.agentTaskStep.updateMany({
+                    where: { id: step.id, status: "running" },
+                    data: { status: "completed", output, error: null, completedAt: now() }
+                });
+                if (completed.count !== 1) return { kind: "cancelled" };
+
+                const progressUpdate = await updateProgress(task.id, workerId, task.steps.length);
+                if (progressUpdate.count !== 1) return { kind: "cancelled" };
+                return { kind: "completed" };
+            } catch (error) {
+                const message = safeErrorMessage(error);
+                const retrying = attempts < maxAttempts;
+
+                await prismaClient.agentTaskStep.updateMany({
+                    where: { id: step.id, status: "running" },
+                    data: {
+                        status: retrying ? "retrying" : "failed",
+                        error: message,
+                        ...(retrying ? {} : { completedAt: now() })
+                    }
+                });
+                await updateProgress(task.id, workerId, task.steps.length, message);
+
+                if (!retrying) return { kind: "failed", error: message, step };
+                await sleep(Math.min(RETRY_DELAY_BASE_MS * (2 ** (attempts - 1)), 2000));
+            }
+        }
+
+        return { kind: "failed", error: "Step attempts exhausted.", step };
+    }
+
+    async function executeTask(taskOrId) {
+        const taskId = typeof taskOrId === "string" ? taskOrId : taskOrId?.id;
+        if (typeof taskId !== "string" || !taskId) {
+            throw new TypeError("An existing task id is required.");
+        }
+
+        let task = await readTask(taskId);
+        if (!task) return { kind: "not_found", task: null };
+        if (task.status === "cancelled") return { kind: "cancelled", task };
+        if (task.status === "completed") return { kind: "completed", task };
+        if (task.status === "running" && task.leaseExpiresAt && task.leaseExpiresAt > now()) {
+            return { kind: "in_progress", task };
+        }
+
+        if (task.requiresApproval && task.approvalStatus !== "approved") {
+            if (["planned", "execution_failed"].includes(task.status)) {
+                await prismaClient.agentTask.updateMany({
+                    where: { id: task.id, status: task.status },
+                    data: { status: "awaiting_approval" }
+                });
+            }
+            return response("approval_required", task.id);
+        }
+
+        if (!Array.isArray(task.steps) || task.steps.length === 0) {
+            const message = "Task has no persisted plan steps.";
+            await prismaClient.agentTask.updateMany({
+                where: { id: task.id, status: { in: ["planned", "execution_failed"] } },
+                data: { status: "execution_failed", error: message, failedAt: now() }
+            });
+            return response("failed", task.id, { error: message });
+        }
+
+        const maxTaskAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
+            ? task.maxAttempts
+            : 3;
+        const workerId = makeWorkerId();
+        const leaseExpiresAt = new Date(now().getTime() + LEASE_DURATION_MS);
+
+        if (task.attempts >= maxTaskAttempts && task.status !== "running") {
+            const message = `Maximum task attempts (${maxTaskAttempts}) reached.`;
+            await prismaClient.agentTask.updateMany({
+                where: { id: task.id, status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
+                data: { status: "failed", error: message, failedAt: now() }
+            });
+            return response("failed", task.id, { error: message });
+        }
+
+        const claim = await prismaClient.agentTask.updateMany({
+            where: {
+                id: task.id,
+                attempts: { lt: maxTaskAttempts },
+                OR: [
+                    { status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
+                    {
+                        status: "running",
+                        OR: [
+                            { leaseExpiresAt: { lte: now() } },
+                            { leaseExpiresAt: null }
+                        ]
+                    }
+                ]
+            },
+            data: {
+                status: "running",
+                workerId,
+                leaseExpiresAt,
+                attempts: { increment: 1 },
+                startedAt: task.startedAt || now(),
+                error: null
+            }
+        });
+
+        if (claim.count !== 1) {
+            task = await readTask(taskId);
+            const expiredRunningTask = task?.status === "running" &&
+                (!task.leaseExpiresAt || task.leaseExpiresAt <= now());
+            if (expiredRunningTask && task.attempts >= maxTaskAttempts) {
+                const message = `Maximum task attempts (${maxTaskAttempts}) reached.`;
+                await prismaClient.agentTask.updateMany({
+                    where: {
+                        id: task.id,
+                        status: "running",
+                        attempts: { gte: maxTaskAttempts },
+                        OR: [
+                            { leaseExpiresAt: null },
+                            { leaseExpiresAt: { lte: now() } }
+                        ]
+                    },
+                    data: {
+                        status: "failed",
+                        error: message,
+                        failedAt: now(),
+                        workerId: null,
+                        leaseExpiresAt: null
+                    }
+                });
+                return response("failed", taskId, { error: message });
+            }
+            return { kind: task?.status === "cancelled" ? "cancelled" : "in_progress", task };
+        }
+
+        try {
+            task = await readTask(taskId);
+            for (const step of task.steps) {
+                const latestTask = await readTask(taskId, false);
+                if (!latestTask || latestTask.status === "cancelled") {
+                    return response("cancelled", taskId);
+                }
+                if (latestTask.requiresApproval && latestTask.approvalStatus !== "approved") {
+                    await releaseTask(taskId, workerId, "awaiting_approval");
+                    return response("approval_required", taskId, { stepNumber: step.stepNumber });
+                }
+
+                if (step.status === "completed") continue;
+                if (step.status === "cancelled") return response("cancelled", taskId);
+                if (!["pending", "retrying", "awaiting_approval", "running", "failed"].includes(step.status)) {
+                    return await failTask(task, workerId, `Unsupported step status: ${step.status}`, step);
+                }
+
+                if (step.requiresApproval && step.approvalStatus !== "approved") {
+                    return await pauseForApproval(task, step, workerId);
+                }
+
+                const execution = await executeStep(task, step, workerId);
+                if (execution.kind === "completed" || execution.kind === "already_completed") continue;
+                if (execution.kind === "cancelled") return response("cancelled", taskId);
+                if (execution.kind === "approval_required") {
+                    return await pauseForApproval(task, step, workerId);
+                }
+                if (execution.kind === "in_progress") {
+                    await releaseTask(taskId, workerId, "execution_failed", "Step is already being executed.");
+                    return response("in_progress", taskId);
+                }
+                return await failTask(task, workerId, execution.error, step);
+            }
+
+            const finalTask = await readTask(taskId);
+            if (finalTask?.status === "cancelled") return { kind: "cancelled", task: finalTask };
+            const allComplete = finalTask?.steps?.every(step => step.status === "completed");
+            if (!allComplete) {
+                await releaseTask(taskId, workerId, "execution_failed", "Execution stopped before every step completed.");
+                return response("failed", taskId, { error: "Execution stopped before every step completed." });
+            }
+
+            await prismaClient.agentTask.updateMany({
+                where: { id: taskId, status: "running", workerId },
+                data: {
+                    status: "completed",
+                    progress: 100,
+                    completedAt: now(),
+                    workerId: null,
+                    leaseExpiresAt: null,
+                    error: null
+                }
+            });
+            return response("completed", taskId);
+        } catch (error) {
+            const message = safeErrorMessage(error);
+            try {
+                await prismaClient.agentTask.updateMany({
+                    where: { id: taskId, status: "running", workerId },
+                    data: {
+                        status: "execution_failed",
+                        error: message,
+                        failedAt: now(),
+                        workerId: null,
+                        leaseExpiresAt: null
+                    }
+                });
+            } catch (persistenceError) {
+                loggerInstance.error("Failed to persist task execution failure", {
+                    taskId,
+                    error: persistenceError
+                });
+            }
+            loggerInstance.error("Task execution failed", { taskId, error });
+            throw error;
+        }
+    }
+
+    return { executeTask };
+}
+
+const defaultExecutionService = createTaskExecutionService();
+
+module.exports = defaultExecutionService.executeTask;
+module.exports.createTaskExecutionService = createTaskExecutionService;
+module.exports.LEASE_DURATION_MS = LEASE_DURATION_MS;

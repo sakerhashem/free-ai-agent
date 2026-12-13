@@ -27,6 +27,9 @@ const getBenchmarkRanking = require("./services/benchmarkRanking");
 const runBenchmarks = require("./services/benchmarkRunner");
 const { logger } = require("./services/logger");
 const { createSecurityMiddleware } = require("./middleware/security");
+const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask } = require("./services/agentTaskService");
+const planAgentTask = require("./services/taskPlanner");
+const executeAgentTask = require("./services/taskExecutionService");
 
 require("dotenv").config();
 
@@ -696,6 +699,194 @@ app.post("/api/models/refresh", operationLimiter, async (req, res) => {
         res.status(500).json({
             success: false,
             message: error.message
+        });
+    }
+});
+
+/* =========================================
+   AUTONOMOUS TASK API
+========================================= */
+
+// Create task
+app.post("/api/tasks", operationLimiter, async (req, res) => {
+    try {
+        const task = await createAgentTask(req.body || {});
+
+        res.status(201).json({
+            success: true,
+            message: "Task created successfully.",
+            task
+        });
+    } catch (error) {
+        if (error instanceof TypeError) {
+            return res.status(400).json({
+                success: false,
+                message: error.message
+            });
+        }
+
+        logger.error("Failed to create agent task", { error });
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to create task."
+        });
+    }
+});
+
+// Get all tasks
+app.get("/api/tasks", async (req, res) => {
+    try {
+        const tasks = await getAgentTasks({
+            limit: req.query.limit,
+            status: req.query.status
+        });
+
+        res.json({
+            success: true,
+            total: tasks.length,
+            tasks
+        });
+    } catch (error) {
+        logger.error("Failed to fetch agent tasks", { error });
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch tasks."
+        });
+    }
+});
+
+// Get task details and steps
+app.get("/api/tasks/:id", async (req, res) => {
+    try {
+        const task = await getAgentTask(req.params.id);
+
+        if (!task) {
+            return res.status(404).json({
+                success: false,
+                message: "Task not found."
+            });
+        }
+
+        res.json({
+            success: true,
+            task
+        });
+    } catch (error) {
+        logger.error("Failed to fetch agent task", { error });
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch task."
+        });
+    }
+});
+
+// Generate and persist a task plan. Step execution is intentionally separate.
+app.post("/api/tasks/:id/plan", aiLimiter, async (req, res) => {
+    try {
+        const task = await getAgentTask(req.params.id);
+
+        if (!task) {
+            return res.status(404).json({
+                success: false,
+                message: "Task not found."
+            });
+        }
+
+        const result = await planAgentTask(task);
+
+        if (result.kind !== "planned") {
+            return res.status(409).json({
+                success: false,
+                message: result.kind === "already_planned"
+                    ? "Task already has a plan."
+                    : "Task planning is already in progress.",
+                task: result.task
+            });
+        }
+
+        return res.json({
+            success: true,
+            message: "Task plan created successfully.",
+            task: result.task
+        });
+    } catch (error) {
+        logger.error("Failed to plan agent task", { taskId: req.params.id, error });
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to create task plan."
+        });
+    }
+});
+
+// Execute a persisted plan using only the safe task tool allowlist.
+app.post("/api/tasks/:id/execute", operationLimiter, async (req, res) => {
+    try {
+        const result = await executeAgentTask(req.params.id);
+        const statusCode = result.kind === "not_found"
+            ? 404
+            : result.kind === "completed"
+                ? 200
+                : result.kind === "failed"
+                    ? 422
+                    : 409;
+
+        return res.status(statusCode).json({
+            success: result.kind === "completed",
+            message: {
+                completed: "Task execution completed successfully.",
+                failed: "Task execution failed.",
+                cancelled: "Task was cancelled.",
+                approval_required: "Approval is required before this step can run.",
+                in_progress: "Task is already being executed.",
+                not_found: "Task not found."
+            }[result.kind] || "Task execution did not complete.",
+            task: result.task,
+            ...(result.error ? { error: result.error } : {}),
+            ...(result.stepNumber ? { stepNumber: result.stepNumber } : {})
+        });
+    } catch (error) {
+        logger.error("Failed to execute agent task", { taskId: req.params.id, error });
+        return res.status(500).json({
+            success: false,
+            message: "Failed to execute task."
+        });
+    }
+});
+
+// Cancel task
+app.patch("/api/tasks/:id/cancel", operationLimiter, async (req, res) => {
+    try {
+        const result = await cancelAgentTask(req.params.id);
+
+        if (result.kind === "not_found") {
+            return res.status(404).json({
+                success: false,
+                message: "Task not found."
+            });
+        }
+
+        if (result.kind === "already_finished") {
+            return res.status(409).json({
+                success: false,
+                message: `Task is already ${result.task.status}.`
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Task cancelled successfully.",
+            task: result.task
+        });
+    } catch (error) {
+        logger.error("Failed to cancel agent task", { error });
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to cancel task."
         });
     }
 });

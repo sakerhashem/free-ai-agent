@@ -1,0 +1,264 @@
+# FREE AI AGENT
+## Project Master Plan – Autonomous AI Agent
+
+**Projectvisie:** Een zelfstandige AI-agent bouwen die opdrachten van begin tot einde kan uitvoeren, ook wanneer de gebruiker offline is.
+
+### 1. Het hoofddoel
+
+Free AI Agent wordt geen gewone chatbot die alleen vragen beantwoordt.
+
+Het wordt een autonome AI-agent waaraan de gebruiker opdrachten geeft in gewone taal. De agent moet vervolgens zelfstandig:
+
+1. De opdracht begrijpen.
+2. Een uitvoerbaar stappenplan maken.
+3. De benodigde informatie verzamelen.
+4. Geschikte AI-modellen en externe tools selecteren.
+5. De verschillende stappen uitvoeren.
+6. Resultaten controleren.
+7. Problemen proberen op te lossen.
+8. De voortgang permanent opslaan.
+9. Na fouten of herstarts verdergaan waar hij gebleven was.
+10. Doorgaan totdat de opdracht voltooid is of menselijke tussenkomst noodzakelijk is.
+
+De agent moet zelfstandig blijven werken op een cloudserver wanneer de gebruiker zijn computer, browser, telefoon of ChatGPT sluit.
+
+### 2. Praktische voorbeelden
+
+#### Voorbeeld A: Trading Research Agent
+
+Opdracht:
+
+"Zoek traders met sterke historische resultaten op tradingplatforms. Analyseer hun prestaties, risico's en consistentie. Onderzoek mogelijkheden voor copy trading met goud en forex. Controleer dagelijks of hun prestaties nog goed zijn en rapporteer belangrijke veranderingen."
+
+De agent moet:
+- Geschikte tradingplatforms onderzoeken.
+- Traders en hun historische prestaties verzamelen.
+- Winstpercentages en rendementen controleren.
+- Drawdown, volatiliteit en risico analyseren.
+- Resultaten vergelijken en rangschikken.
+- Dagelijks opnieuw controleren.
+- Resultaten en veranderingen rapporteren.
+- Later eventueel copy trading ondersteunen via broker-API's.
+
+Live trading vereist expliciete toestemming, risicolimieten en beveiligingen. Historische winst garandeert geen toekomstige winst.
+
+#### Voorbeeld B: Marketplace & Sales Agent
+
+Opdracht:
+
+"Verkoop dit product voor mij. Zoek de beste platforms, vergelijk prijzen en maak een geschikte advertentie."
+
+De agent moet:
+- Geschikte verkoopplatforms zoeken.
+- Vraagprijzen en concurrenten vergelijken.
+- De beste verkoopkanalen selecteren.
+- Advertenties voorbereiden.
+- Productbeschrijvingen en titels schrijven.
+- Publicatie voorbereiden of uitvoeren met de juiste toestemming.
+- Berichten en verkoopresultaten opvolgen.
+- De gebruiker informeren over belangrijke gebeurtenissen.
+
+#### Voorbeeld C: Algemene autonome opdrachten
+
+De gebruiker moet later vrijwel elke geschikte digitale opdracht kunnen geven. De agent bepaalt zelf welke stappen, modellen, tools en diensten nodig zijn.
+
+### 3. De architectuur
+
+**A. AI Model Engine**
+- Gemini, Groq, OpenRouter, NVIDIA en toekomstige providers.
+- Automatische modelselectie.
+- Model discovery en benchmarking.
+- Model ranking op basis van prestaties.
+- Fallback wanneer een model faalt.
+
+**B. Autonomous Task Manager**
+- Opdrachten ontvangen en opslaan.
+- Opdrachten analyseren.
+- Taken opdelen in kleine stappen.
+- Prioriteiten en afhankelijkheden beheren.
+- Status en voortgang bijhouden.
+
+**C. Task Planner**
+- Zelf een stappenplan genereren.
+- Bepalen welke informatie nodig is.
+- Bepalen welke tools nodig zijn.
+- Het plan aanpassen wanneer omstandigheden veranderen.
+
+**D. Agent Execution Engine**
+- Stappen zelfstandig uitvoeren.
+- Tools en API's aanroepen.
+- Resultaten verwerken.
+- Uitgevoerde stappen controleren.
+- Beslissen wat de volgende stap is.
+
+**E. Tool Integration System**
+- Webonderzoek.
+- Externe API's.
+- Tradingplatforms en broker-API's.
+- Marketplace-platforms.
+- Databases en andere diensten.
+- Later browser- en computerautomatisering.
+
+**F. Persistent Background Worker**
+- Permanent draaien in de cloud.
+- Taken blijven uitvoeren wanneer de gebruiker offline is.
+- Taken plannen en opnieuw uitvoeren.
+- Meerdere taken beheren.
+- Niet afhankelijk zijn van een open browser of computer.
+
+**G. Task Memory & Recovery**
+- Alle taakvoortgang opslaan in PostgreSQL.
+- Resultaten en beslissingen bewaren.
+- Fouten registreren.
+- Opnieuw proberen wanneer dat veilig is.
+- Na een herstart onafgemaakte taken hervatten.
+- Voorkomen dat dezelfde actie onbedoeld meerdere keren wordt uitgevoerd.
+
+**H. Monitoring & Notifications**
+- Lopende taken bekijken.
+- Voortgang en resultaten tonen.
+- Fouten en waarschuwingen melden.
+- Gebruiker informeren wanneer een beslissing nodig is.
+- Rapporten en taakgeschiedenis bewaren.
+
+### 4. Ontwikkelroadmap
+
+**Phase 1 – Bestaande AI Engine**
+- AI-providers integreren.
+- Gratis modellen ontdekken.
+- Modellen benchmarken.
+- Modellen rangschikken.
+- AI-chat bouwen.
+
+Status: grotendeels gebouwd.
+
+**Phase 2 – Autonomous Task Engine**
+- PostgreSQL-taskmodellen.
+- Task Manager.
+- Task Planner.
+- Task Execution Engine.
+- Stappen en taakstatussen.
+- Automatische voortgangscontrole.
+
+Status: nog te bouwen.
+
+**Phase 3 – Background Worker**
+- Permanente cloudworker.
+- Taakwachtrij.
+- Scheduling.
+- Retry-mechanisme.
+- Taakherstel na herstart.
+- Meerdere gelijktijdige taken beheren.
+
+Status: nog te bouwen.
+
+**Phase 4 – Tool System**
+- Tool registry.
+- Externe API-integraties.
+- Webonderzoek.
+- Toolselectie door de agent.
+- Beveiligde uitvoering.
+- Logging van alle acties.
+
+Status: nog te bouwen.
+
+**Phase 5 – Memory & Reliability**
+- Langdurige taakcontext.
+- Voortgang en resultaten bewaren.
+- Foutafhandeling.
+- Veilige retries.
+- Validatie van resultaten.
+- Voorkomen van dubbele acties.
+
+Status: nog te bouwen.
+
+**Phase 6 – Specialized Agents**
+- Trading Research Agent.
+- Marketplace & Sales Agent.
+- Mogelijkheid om nieuwe gespecialiseerde agents toe te voegen.
+
+Status: nog te bouwen.
+
+**Phase 7 – Autonomous Actions**
+- Publiceren en verkopen via integraties.
+- Tradingintegraties.
+- Goedkeuringsmechanisme.
+- Risicolimieten.
+- Controle op belangrijke acties.
+- Auditlog van uitgevoerde handelingen.
+
+Status: nog te bouwen.
+
+**Phase 8 – Production & Scaling**
+- Betrouwbare cloudhosting.
+- Permanente workers.
+- Monitoring.
+- Notifications.
+- Beveiliging.
+- Schaalbaarheid.
+- Productieklaar maken.
+
+Status: nog te bouwen.
+
+### 5. Huidige technische basis
+
+Projectlocatie: `C:\React\free-ai-agent`
+
+Backend:
+- Node.js.
+- Express.
+- Prisma.
+- PostgreSQL via Neon.
+- AI-providerintegraties.
+- Benchmark- en rankingservices.
+- Security middleware.
+- Unit tests.
+
+Frontend:
+- React.
+- Vite.
+- Dashboard.
+- Benchmarkpagina.
+- Chatinterface.
+- Geschiedenis.
+
+Hosting:
+- Render voor frontend en backend.
+- Neon voor PostgreSQL.
+
+De bestaande code moet behouden en uitgebreid worden. We beginnen niet opnieuw.
+
+### 6. Belangrijke ontwikkelregels
+
+1. Het hoofddoel blijft altijd een autonome AI-agent.
+2. Geen tijd verspillen aan cosmetische verbeteringen die de autonomie niet vooruithelpen.
+3. Eerst de kernarchitectuur bouwen, daarna gespecialiseerde agents.
+4. Bestaande werkende functionaliteit behouden.
+5. Nieuwe functionaliteit professioneel implementeren.
+6. Tests toevoegen bij belangrijke wijzigingen.
+7. Na betekenisvolle ontwikkelfases Git commit en push uitvoeren.
+8. Geen gevoelige API-sleutels in GitHub plaatsen.
+9. Alle belangrijke acties loggen.
+10. De agent moet betrouwbaar kunnen herstellen na fouten en herstarts.
+11. Financiële en andere risicovolle acties vereisen expliciete toestemming en beveiligingen.
+12. De agent mag niet doen alsof een taak voltooid is wanneer dat niet daadwerkelijk gecontroleerd is.
+
+### 7. De belangrijkste prioriteit
+
+De eerstvolgende ontwikkelfase is:
+
+**PHASE 2 – AUTONOMOUS TASK ENGINE**
+
+De eerste echte mijlpaal is dat een gebruiker een opdracht kan invoeren, waarna de agent deze opslaat, analyseert, in stappen opdeelt, uitvoert en de voortgang bewaart.
+
+Daarna bouwen we de permanente background worker, zodat taken ook doorgaan wanneer de gebruiker offline is.
+
+### 8. Definitie van het eindproduct
+
+Het eindproduct moet een platform zijn waarop een gebruiker een opdracht geeft en de AI-agent zelfstandig het werk uitvoert.
+
+De gebruiker hoeft niet voortdurend instructies te geven of de computer open te houden.
+
+De agent werkt door, controleert zijn eigen resultaten, herstelt waar mogelijk fouten, vraagt toestemming wanneer dat noodzakelijk is en stopt pas wanneer de opdracht voltooid is of wanneer menselijke tussenkomst vereist is.
+
+**Dit is de oorspronkelijke en blijvende visie van Free AI Agent.**
