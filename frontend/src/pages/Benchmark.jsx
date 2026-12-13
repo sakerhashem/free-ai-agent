@@ -17,6 +17,14 @@ function formatFreshness(ageInDays) {
     return `${days} days ago`;
 }
 
+function formatMilliseconds(milliseconds, fallback = "N/A") {
+    if ( milliseconds == null || !Number.isFinite(Number(milliseconds))) {
+        return fallback;
+    }
+
+    return `${(Number(milliseconds) / 1000).toFixed(2)} seconds`;
+}
+
 function Benchmark() {
     const [history, setHistory] = useState([]);
     const [trends, setTrends] = useState([]);
@@ -152,7 +160,7 @@ function Benchmark() {
 
                                         <p>
                                             Average Response Time:{" "}
-                                            {model.averageResponseTime ?? "N/A"} ms
+                                            {formatMilliseconds(model.averageResponseTime)}
                                         </p>
 
                                         <p>
@@ -217,7 +225,7 @@ function Benchmark() {
 
                             <p>
                                 <strong>Duration:</strong>{" "}
-                                {run.durationMs != null ? `${run.durationMs} ms` : "Unknown"}
+                                {formatMilliseconds(run.durationMs, "Unknown")}
                             </p>
 
                             {run.error && (
@@ -244,7 +252,7 @@ function Benchmark() {
                                             Status: {result.success ? "Successful" : "Failed"}
                                         </p>
 
-                                        <p>Response Time: {result.responseTime} ms</p>
+                                        <p>Response Time: {formatMilliseconds(result.responseTime)}</p>
 
                                         {result.error && (
                                             <p className="benchmark-error">
