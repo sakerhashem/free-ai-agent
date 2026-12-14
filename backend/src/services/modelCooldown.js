@@ -1,55 +1,51 @@
 const { logger } = require("./logger");
+const { calculateRetryDelay, classifyExternalError, getHttpStatus, getRetryAfterMs } = require("./retryPolicy");
 
 const cooldowns = new Map();
 
 const COOLDOWN_DURATION = 2 * 60 * 1000;
+const RATE_LIMIT_COOLDOWN_BASE_MS = 30 * 1000;
+const RATE_LIMIT_COOLDOWN_MAX_MS = 5 * 60 * 1000;
 
 function getModelKey(model) {
     return `${model.provider}:${model.id}`;
 }
 
-function isTemporaryError(error) {
-    const status = error.status ?? error.response?.status;
-
-    // Tijdelijke HTTP-fouten
-    if (
-        [408, 425, 429].includes(status) ||
-        (typeof status === "number" && status >= 500)
-    ) {
-        return true;
-    }
-
-    // Tijdelijke netwerk- en timeoutfouten
-    const temporaryCodes = [
-        "ECONNABORTED",
-        "ETIMEDOUT",
-        "ECONNRESET",
-        "ECONNREFUSED",
-        "EAI_AGAIN"
-    ];
-
-    return temporaryCodes.includes(error.code);
-}
-
 function markModelFailure(model, error, cooldownDuration = COOLDOWN_DURATION) {
-    if (!isTemporaryError(error)) {
+    const classification = classifyExternalError(error);
+    if (!classification.retryable) {
         return;
     }
 
-    const key = getModelKey(model);
-    const expiresAt = Date.now() + cooldownDuration;
+    const rateLimited = getHttpStatus(error) === 429;
+    const key = rateLimited ? `${model.provider}:*` : getModelKey(model);
+    const retryAfterMs = getRetryAfterMs(error);
+    const durationMs = rateLimited
+        ? calculateRetryDelay({
+            attempt: 1,
+            retryAfterMs,
+            baseDelayMs: RATE_LIMIT_COOLDOWN_BASE_MS,
+            maxDelayMs: RATE_LIMIT_COOLDOWN_MAX_MS
+        })
+        : cooldownDuration;
+    const expiresAt = Date.now() + durationMs;
 
     cooldowns.set(key, expiresAt);
 
-    logger.warn("Model temporarily blocked", {
-        model: key,
-        cooldownSeconds: Math.round(cooldownDuration / 1000)
+    logger.warn("Model provider temporarily unavailable", {
+        provider: model.provider,
+        model: model.id,
+        httpStatus: getHttpStatus(error),
+        errorCategory: classification.category,
+        retryAfterMs,
+        retryDelayMs: durationMs
     });
 }
 
 function isModelInCooldown(model) {
+    const providerKey = `${model.provider}:*`;
     const key = getModelKey(model);
-    const expiresAt = cooldowns.get(key);
+    const expiresAt = cooldowns.get(providerKey) || cooldowns.get(key);
 
     if (!expiresAt) {
         return false;
@@ -57,6 +53,7 @@ function isModelInCooldown(model) {
 
     if (Date.now() >= expiresAt) {
         cooldowns.delete(key);
+        cooldowns.delete(providerKey);
         return false;
     }
 
@@ -65,6 +62,7 @@ function isModelInCooldown(model) {
 
 function clearModelCooldown(model) {
     cooldowns.delete(getModelKey(model));
+    cooldowns.delete(`${model.provider}:*`);
 }
 
 module.exports = {

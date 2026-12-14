@@ -138,6 +138,15 @@ test("executes an allowlisted step and persists output, status, and completion",
     assert.equal(db.state.task.progress, 100);
 });
 
+test("starts a fresh execution budget for a persisted plan from the previous retry semantics", async () => {
+    const db = fakePrisma({ task: { attempts: 3, maxAttempts: 3 } });
+    const result = await makeService(db, { analyze_text: textTool }).executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.equal(db.state.task.attempts, 1);
+    assert.equal(db.state.task.maxAttempts, 3);
+});
+
 test("rejects an unallowlisted tool without invoking a tool", async () => {
     const db = fakePrisma({ steps: [makeStep(1, { toolName: "shell" })] });
     let invoked = false;
@@ -184,6 +193,92 @@ test("retries a transient failure and then completes the step", async () => {
     assert.equal(db.state.steps[0].error, null);
 });
 
+test("defers a 429 step with Retry-After instead of burning immediate attempts", async () => {
+    const clock = new Date("2026-03-01T00:00:00.000Z");
+    const db = fakePrisma();
+    let calls = 0;
+    const rateLimitedTool = {
+        validateInput: textTool.validateInput,
+        execute: () => {
+            calls += 1;
+            const error = new Error("Wikipedia request failed: HTTP 429");
+            error.name = "ExternalServiceError";
+            error.service = "Wikipedia API";
+            error.status = 429;
+            error.errorCategory = "rate_limited";
+            error.retryAfterMs = 45000;
+            error.rateLimitDelayMs = 5000;
+            throw error;
+        }
+    };
+
+    const result = await makeService(db, { analyze_text: rateLimitedTool }, {
+        now: () => clock,
+        random: () => 0.5
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "rate_limited");
+    assert.equal(result.service, "Wikipedia API");
+    assert.equal(result.httpStatus, 429);
+    assert.equal(result.retryAfterMs, 45000);
+    assert.equal(result.retryDelayMs, 45000);
+    assert.equal(calls, 1);
+    assert.equal(db.state.steps[0].attempts, 1);
+    assert.equal(db.state.steps[0].status, "retrying");
+    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.nextRunAt.getTime(), clock.getTime() + 45000);
+});
+
+test("resumes after a rate limit without re-running an already completed step", async () => {
+    const clock = new Date("2026-03-01T00:00:00.000Z");
+    const db = fakePrisma({ steps: [
+        makeStep(1, { status: "completed", attempts: 1, output: { saved: true } }),
+        makeStep(2, { status: "retrying", attempts: 1 })
+    ] });
+    const calls = [];
+    const tools = {
+        analyze_text: {
+            validateInput: textTool.validateInput,
+            execute: input => {
+                calls.push(input.text);
+                return { analyzed: input.text };
+            }
+        }
+    };
+    const service = makeService(db, tools, { now: () => clock });
+
+    const result = await service.executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.deepEqual(calls, ["Renewable energy Belgium"]);
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, { saved: true });
+    assert.equal(db.state.steps[1].status, "completed");
+});
+
+test("does not retry permanent external HTTP errors", async () => {
+    const db = fakePrisma();
+    let calls = 0;
+    const permanentFailure = {
+        validateInput: textTool.validateInput,
+        execute: () => {
+            calls += 1;
+            const error = new Error("Wikipedia request failed: HTTP 400");
+            error.service = "Wikipedia API";
+            error.status = 400;
+            throw error;
+        }
+    };
+
+    const result = await makeService(db, { analyze_text: permanentFailure }).executeTask("task-1");
+
+    assert.equal(result.kind, "failed");
+    assert.equal(result.errorCategory, "permanent");
+    assert.equal(calls, 1);
+    assert.equal(db.state.steps[0].status, "failed");
+    assert.equal(db.state.task.status, "failed");
+});
+
 test("stops after the step maximum attempts and records the error", async () => {
     const db = fakePrisma({ steps: [makeStep(1, { maxAttempts: 2 })] });
     let calls = 0;
@@ -198,7 +293,7 @@ test("stops after the step maximum attempts and records the error", async () => 
     assert.equal(calls, 2);
     assert.equal(db.state.steps[0].attempts, 2);
     assert.equal(db.state.steps[0].status, "failed");
-    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.status, "failed");
     assert.match(db.state.steps[0].error, /source unavailable/);
 });
 

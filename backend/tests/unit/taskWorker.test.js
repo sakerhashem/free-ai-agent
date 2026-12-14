@@ -259,6 +259,61 @@ test("isolated retries reread and update only the configured task", async () => 
     await worker.stop();
 });
 
+test("worker schedules rate-limited tasks using Retry-After within task retry limits", async () => {
+    const clock = new Date("2026-03-01T00:00:00.000Z");
+    const target = makeTask("rate-limited-task", {
+        status: "planned",
+        attempts: 1,
+        nextRunAt: new Date(clock.getTime() - 1000)
+    });
+    const db = makeDatabase([target]);
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-rate-limit",
+        config: workerConfig({ retryBackoffBaseMs: 5000, retryBackoffMaxMs: 300000 }),
+        now: () => clock,
+        random: () => 0.5,
+        loggerInstance: silentLogger,
+        executeTask: async taskId => {
+            db.tasks.get(taskId).status = "execution_failed";
+            return {
+                kind: "rate_limited",
+                error: "Wikipedia API request failed: HTTP 429",
+                service: "Wikipedia API",
+                httpStatus: 429,
+                errorCategory: "rate_limited",
+                retryAfterMs: 60000
+            };
+        }
+    });
+
+    assert.equal(await worker.pollOnce(), 1);
+    await waitFor(() => db.updates.length === 1);
+    assert.equal(db.tasks.get(target.id).nextRunAt.getTime(), clock.getTime() + 60000);
+    assert.equal(db.tasks.get(target.id).attempts, 1);
+    assert.equal(db.tasks.get(target.id).status, "execution_failed");
+    await worker.stop();
+});
+
+test("does not exhaust a planned task before its separate execution retry budget starts", async () => {
+    const target = makeTask("planned-legacy-attempts", { attempts: 3, maxAttempts: 3 });
+    const db = makeDatabase([target]);
+    let executed = 0;
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-fresh-execution-budget",
+        config: workerConfig(),
+        loggerInstance: silentLogger,
+        executeTask: async () => { executed += 1; return { kind: "completed" }; }
+    });
+
+    assert.equal(await worker.pollOnce(), 1);
+    await waitFor(() => executed === 1);
+    assert.equal(db.tasks.get(target.id).status, "planned");
+    assert.equal(db.updates.length, 0);
+    await worker.stop();
+});
+
 test("worker without a task filter keeps processing globally ordered candidates", async () => {
     const db = makeDatabase([
         makeTask("global-queued", { status: "queued", priority: 8 }),

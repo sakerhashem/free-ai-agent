@@ -2,9 +2,17 @@ const { randomUUID } = require("node:crypto");
 const prisma = require("../database/prismaClient");
 const { SAFE_TOOLS } = require("./taskTools");
 const { logger } = require("./logger");
+const {
+    calculateRetryDelay,
+    classifyExternalError,
+    getRetryAfterMs
+} = require("./retryPolicy");
 
 const LEASE_DURATION_MS = 60 * 1000;
-const RETRY_DELAY_BASE_MS = 250;
+const RETRY_DELAY_BASE_MS = 1000;
+const RETRY_DELAY_MAX_MS = 30 * 1000;
+const RATE_LIMIT_RETRY_DELAY_BASE_MS = 5000;
+const RATE_LIMIT_RETRY_DELAY_MAX_MS = 5 * 60 * 1000;
 const MAX_OUTPUT_BYTES = 20 * 1024;
 
 function safeErrorMessage(error) {
@@ -17,7 +25,8 @@ function createTaskExecutionService({
     loggerInstance = logger,
     makeWorkerId = randomUUID,
     sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
-    now = () => new Date()
+    now = () => new Date(),
+    random = Math.random
 } = {}) {
     async function readTask(taskId, includeSteps = true) {
         return prismaClient.agentTask.findUnique({
@@ -31,7 +40,7 @@ function createTaskExecutionService({
         return { kind, task, ...extra };
     }
 
-    async function releaseTask(taskId, workerId, status, error = null) {
+    async function releaseTask(taskId, workerId, status, error = null, nextRunAt = null) {
         await prismaClient.agentTask.updateMany({
             where: { id: taskId, status: "running", workerId },
             data: {
@@ -39,7 +48,8 @@ function createTaskExecutionService({
                 error,
                 workerId: null,
                 leaseExpiresAt: null,
-                ...(status === "execution_failed" ? { failedAt: now() } : {})
+                ...(nextRunAt ? { nextRunAt } : {}),
+                ...(["execution_failed", "failed"].includes(status) ? { failedAt: now() } : {})
             }
         });
     }
@@ -71,7 +81,7 @@ function createTaskExecutionService({
         return response("approval_required", task.id, { stepNumber: step.stepNumber });
     }
 
-    async function failTask(task, workerId, message, step = null) {
+    async function failTask(task, workerId, message, step = null, errorCategory = "permanent") {
         if (step) {
             await prismaClient.agentTaskStep.updateMany({
                 where: { id: step.id, status: { in: ["pending", "retrying", "running", "awaiting_approval", "failed"] } },
@@ -82,10 +92,12 @@ function createTaskExecutionService({
                 }
             });
         }
-        await releaseTask(task.id, workerId, "execution_failed", message);
+        const terminal = ["permanent", "retry_exhausted"].includes(errorCategory);
+        await releaseTask(task.id, workerId, terminal ? "failed" : "execution_failed", message);
         return response("failed", task.id, {
             ...(step ? { stepNumber: step.stepNumber } : {}),
-            error: message
+            error: message,
+            errorCategory
         });
     }
 
@@ -119,7 +131,7 @@ function createTaskExecutionService({
         try {
             prepared = prepareToolInput(step);
         } catch (error) {
-            return { kind: "failed", error: safeErrorMessage(error), step };
+            return { kind: "failed", error: safeErrorMessage(error), errorCategory: "permanent", step };
         }
 
         let attempts = Number.isInteger(step.attempts) ? step.attempts : 0;
@@ -131,6 +143,7 @@ function createTaskExecutionService({
             return {
                 kind: "failed",
                 error: `Maximum attempts (${maxAttempts}) reached for step ${step.stepNumber}.`,
+                errorCategory: "retry_exhausted",
                 step
             };
         }
@@ -171,6 +184,7 @@ function createTaskExecutionService({
                     return {
                         kind: "failed",
                         error: `Maximum attempts (${maxAttempts}) reached for step ${step.stepNumber}.`,
+                        errorCategory: "retry_exhausted",
                         step: currentStep
                     };
                 }
@@ -215,7 +229,9 @@ function createTaskExecutionService({
                 return { kind: "completed" };
             } catch (error) {
                 const message = safeErrorMessage(error);
-                const retrying = attempts < maxAttempts;
+                const classification = classifyExternalError(error);
+                const retrying = classification.retryable && attempts < maxAttempts;
+                const retryAfterMs = getRetryAfterMs(error, now().getTime());
 
                 await prismaClient.agentTaskStep.updateMany({
                     where: { id: step.id, status: "running" },
@@ -227,8 +243,49 @@ function createTaskExecutionService({
                 });
                 await updateProgress(task.id, workerId, task.steps.length, message, leaseDurationMs);
 
-                if (!retrying) return { kind: "failed", error: message, step };
-                await sleep(Math.min(RETRY_DELAY_BASE_MS * (2 ** (attempts - 1)), 2000));
+                if (classification.category === "rate_limited" && retrying) {
+                    return {
+                        kind: "rate_limited",
+                        error: message,
+                        errorCategory: classification.category,
+                        httpStatus: classification.status,
+                        service: error.service || (step.toolName === "web_search" ? "Wikipedia API" : null),
+                        retryAfterMs,
+                        rateLimitDelayMs: error.rateLimitDelayMs ?? null,
+                        stepId: step.id,
+                        stepNumber: step.stepNumber,
+                        step
+                    };
+                }
+
+                if (!retrying) {
+                    return {
+                        kind: "failed",
+                        error: message,
+                        errorCategory: classification.retryable ? "retry_exhausted" : "permanent",
+                        httpStatus: classification.status,
+                        service: error.service || null,
+                        step
+                    };
+                }
+
+                const retryDelayMs = calculateRetryDelay({
+                    attempt: attempts,
+                    retryAfterMs,
+                    baseDelayMs: RETRY_DELAY_BASE_MS,
+                    maxDelayMs: RETRY_DELAY_MAX_MS,
+                    random
+                });
+                loggerInstance.warn("Temporary task step error; retrying", {
+                    taskId: task.id,
+                    stepNumber: step.stepNumber,
+                    toolName: step.toolName,
+                    service: error.service || null,
+                    httpStatus: classification.status,
+                    errorCategory: classification.category,
+                    retryDelayMs
+                });
+                await sleep(retryDelayMs);
             }
         }
 
@@ -271,6 +328,8 @@ function createTaskExecutionService({
         const maxTaskAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
             ? task.maxAttempts
             : 3;
+        const startsExecutionBudget = task.status === "planned" ||
+            (task.status === "awaiting_approval" && !task.startedAt);
         const workerId = typeof options.workerId === "string" && options.workerId.trim()
             ? options.workerId.trim()
             : makeWorkerId();
@@ -280,7 +339,7 @@ function createTaskExecutionService({
         const respectNextRunAt = options.respectNextRunAt === true;
         const leaseExpiresAt = new Date(now().getTime() + leaseDurationMs);
 
-        if (task.attempts >= maxTaskAttempts && task.status !== "running") {
+        if (task.attempts >= maxTaskAttempts && task.status !== "running" && !startsExecutionBudget) {
             const message = `Maximum task attempts (${maxTaskAttempts}) reached.`;
             await prismaClient.agentTask.updateMany({
                 where: { id: task.id, status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
@@ -292,7 +351,7 @@ function createTaskExecutionService({
         const claim = await prismaClient.agentTask.updateMany({
             where: {
                 id: task.id,
-                attempts: { lt: maxTaskAttempts },
+                ...(startsExecutionBudget ? {} : { attempts: { lt: maxTaskAttempts } }),
                 ...(respectNextRunAt ? { nextRunAt: { lte: now() } } : {}),
                 OR: [
                     { status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
@@ -309,7 +368,7 @@ function createTaskExecutionService({
                 status: "running",
                 workerId,
                 leaseExpiresAt,
-                attempts: { increment: 1 },
+                attempts: startsExecutionBudget ? 1 : { increment: 1 },
                 startedAt: task.startedAt || now(),
                 error: null
             }
@@ -359,7 +418,7 @@ function createTaskExecutionService({
                 if (step.status === "completed") continue;
                 if (step.status === "cancelled") return response("cancelled", taskId);
                 if (!["pending", "retrying", "awaiting_approval", "running", "failed"].includes(step.status)) {
-                    return await failTask(task, workerId, `Unsupported step status: ${step.status}`, step);
+                return await failTask(task, workerId, `Unsupported step status: ${step.status}`, step, "permanent");
                 }
 
                 if (step.requiresApproval && step.approvalStatus !== "approved") {
@@ -369,6 +428,42 @@ function createTaskExecutionService({
                 const execution = await executeStep(task, step, workerId, leaseDurationMs);
                 if (execution.kind === "completed" || execution.kind === "already_completed") continue;
                 if (execution.kind === "cancelled") return response("cancelled", taskId);
+                if (execution.kind === "rate_limited") {
+                    const retryDelayMs = calculateRetryDelay({
+                        attempt: Math.max(task.attempts, 1),
+                        retryAfterMs: execution.retryAfterMs ?? execution.rateLimitDelayMs,
+                        baseDelayMs: RATE_LIMIT_RETRY_DELAY_BASE_MS,
+                        maxDelayMs: RATE_LIMIT_RETRY_DELAY_MAX_MS,
+                        random
+                    });
+                    await releaseTask(
+                        taskId,
+                        workerId,
+                        "execution_failed",
+                        execution.error,
+                        new Date(now().getTime() + retryDelayMs)
+                    );
+                    loggerInstance.warn("Task deferred after external rate limit", {
+                        taskId,
+                        stepNumber: execution.stepNumber,
+                        toolName: step.toolName,
+                        service: execution.service,
+                        httpStatus: execution.httpStatus,
+                        errorCategory: execution.errorCategory,
+                        retryAfterMs: execution.retryAfterMs,
+                        retryDelayMs
+                    });
+                    return response("rate_limited", taskId, {
+                        error: execution.error,
+                        errorCategory: execution.errorCategory,
+                        httpStatus: execution.httpStatus,
+                        service: execution.service,
+                        retryAfterMs: execution.retryAfterMs,
+                        retryDelayMs,
+                        stepId: execution.stepId,
+                        stepNumber: execution.stepNumber
+                    });
+                }
                 if (execution.kind === "approval_required") {
                     return await pauseForApproval(task, step, workerId);
                 }
@@ -376,7 +471,7 @@ function createTaskExecutionService({
                     await releaseTask(taskId, workerId, "execution_failed", "Step is already being executed.");
                     return response("in_progress", taskId);
                 }
-                return await failTask(task, workerId, execution.error, step);
+                return await failTask(task, workerId, execution.error, step, execution.errorCategory);
             }
 
             const finalTask = await readTask(taskId);

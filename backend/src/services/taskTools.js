@@ -1,6 +1,9 @@
 const axios = require("axios");
+const createServiceRequestGate = require("./serviceRequestGate");
+const { toExternalServiceError } = require("./retryPolicy");
 
 const MAX_SEARCH_RESULTS = 5;
+const wikipediaRequestGate = createServiceRequestGate({ baseDelayMs: 5000, maxDelayMs: 300000 });
 
 function validateSearchInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -50,39 +53,48 @@ function validateAnalysisInput(input) {
     return { text };
 }
 
-async function webSearch(input) {
-    const { query, limit } = validateSearchInput(input);
-    const response = await axios.get("https://en.wikipedia.org/w/api.php", {
-        params: {
-            action: "query",
-            list: "search",
-            srsearch: query,
-            srlimit: limit,
-            format: "json",
-            origin: "*"
-        },
-        headers: { "User-Agent": "FreeAIAgent/1.0 (read-only research tool)" },
-        timeout: 10000,
-        maxContentLength: 1024 * 1024
-    });
+function createWebSearch({ httpGet = axios.get, requestGate = wikipediaRequestGate } = {}) {
+    return async function webSearch(input) {
+        const { query, limit } = validateSearchInput(input);
+        let response;
+        try {
+            response = await requestGate.run(() => httpGet("https://en.wikipedia.org/w/api.php", {
+                params: {
+                    action: "query",
+                    list: "search",
+                    srsearch: query,
+                    srlimit: limit,
+                    format: "json",
+                    origin: "*"
+                },
+                headers: { "User-Agent": "FreeAIAgent/1.0 (read-only research tool)" },
+                timeout: 10000,
+                maxContentLength: 1024 * 1024
+            }));
+        } catch (error) {
+            throw toExternalServiceError(error, "Wikipedia API");
+        }
 
-    const results = response.data?.query?.search;
-    if (!Array.isArray(results)) {
-        throw new Error("web_search returned an invalid response.");
-    }
+        const results = response.data?.query?.search;
+        if (!Array.isArray(results)) {
+            throw new Error("web_search returned an invalid response.");
+        }
 
-    return {
-        source: "Wikipedia",
-        query,
-        results: results.slice(0, limit).map(result => ({
-            title: String(result.title || "").slice(0, 300),
-            snippet: String(result.snippet || "").replace(/<[^>]*>/g, "").slice(0, 1000),
-            url: Number.isSafeInteger(Number(result.pageid))
-                ? `https://en.wikipedia.org/?curid=${Number(result.pageid)}`
-                : `https://en.wikipedia.org/wiki/${encodeURIComponent(String(result.title || "").replace(/ /g, "_"))}`
-        }))
+        return {
+            source: "Wikipedia",
+            query,
+            results: results.slice(0, limit).map(result => ({
+                title: String(result.title || "").slice(0, 300),
+                snippet: String(result.snippet || "").replace(/<[^>]*>/g, "").slice(0, 1000),
+                url: Number.isSafeInteger(Number(result.pageid))
+                    ? `https://en.wikipedia.org/?curid=${Number(result.pageid)}`
+                    : `https://en.wikipedia.org/wiki/${encodeURIComponent(String(result.title || "").replace(/ /g, "_"))}`
+            }))
+        };
     };
 }
+
+const webSearch = createWebSearch();
 
 function analyzeText(input) {
     const { text } = validateAnalysisInput(input);
@@ -115,5 +127,6 @@ module.exports = {
     validateSearchInput,
     validateAnalysisInput,
     webSearch,
+    createWebSearch,
     analyzeText
 };

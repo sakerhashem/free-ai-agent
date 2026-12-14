@@ -3,6 +3,7 @@ const prisma = require("../database/prismaClient");
 const planAgentTask = require("./taskPlanner");
 const executeAgentTask = require("./taskExecutionService");
 const { logger } = require("./logger");
+const { calculateRetryDelay } = require("./retryPolicy");
 
 const DEFAULTS = Object.freeze({
     pollingIntervalMs: 5000,
@@ -125,6 +126,7 @@ function createTaskWorker({
     taskIdFilter: requestedTaskIdFilter = null,
     workerId = randomUUID(),
     now = () => new Date(),
+    random = Math.random,
     setTimeoutFn = setTimeout,
     clearTimeoutFn = clearTimeout,
     setIntervalFn = setInterval,
@@ -212,15 +214,29 @@ function createTaskWorker({
                     }
                 });
                 if (update.count === 1) {
+                    if (prismaClient.agentTaskStep?.updateMany) {
+                        await prismaClient.agentTaskStep.updateMany({
+                            where: {
+                                taskId: scopedTaskId,
+                                status: "retrying",
+                                ...(error?.stepId ? { id: error.stepId } : {})
+                            },
+                            data: { status: "failed", error: message, completedAt: now() }
+                        });
+                    }
                     taskLog("error", "Task attempts exhausted", taskId, { status: "failed" });
                 }
                 return;
             }
 
-            const backoffMs = Math.min(
-                config.retryBackoffBaseMs * (2 ** Math.max(task.attempts - 1, 0)),
-                config.retryBackoffMaxMs
-            );
+            const retryAfterMs = Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : null;
+            const backoffMs = calculateRetryDelay({
+                attempt: Math.max(task.attempts, 1),
+                retryAfterMs,
+                baseDelayMs: config.retryBackoffBaseMs,
+                maxDelayMs: config.retryBackoffMaxMs,
+                random
+            });
             const retryAt = new Date(now().getTime() + backoffMs);
             await prismaClient.agentTask.updateMany({
                 where,
@@ -228,8 +244,13 @@ function createTaskWorker({
             });
             taskLog("warn", "Task scheduled for retry", taskId, {
                 status: task.status,
+                service: error?.service || null,
+                httpStatus: error?.httpStatus || error?.status || null,
+                errorCategory: error?.errorCategory || "transient",
+                retryAfterMs,
+                retryDelayMs: backoffMs,
                 retryAt: retryAt.toISOString(),
-                error: String(error?.message || "Task failed.").slice(0, 1000)
+                error: String(error?.error || error?.message || "Task failed.").slice(0, 1000)
             });
         } catch (scheduleError) {
             taskLog("error", "Could not schedule task retry", taskId, { error: scheduleError });
@@ -270,8 +291,8 @@ function createTaskWorker({
             });
             taskLog("info", "Task execution returned", taskId, { status: execution.kind });
 
-            if (execution.kind === "failed") {
-                await scheduleFailureRetry(taskId, new Error(execution.error || "Task execution failed."));
+            if (["failed", "rate_limited"].includes(execution.kind)) {
+                await scheduleFailureRetry(taskId, execution);
             }
         } catch (error) {
             taskLog("error", "Worker task processing failed", taskId, { error });
@@ -295,8 +316,10 @@ function createTaskWorker({
                 const maxAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
                     ? task.maxAttempts
                     : 3;
-                if (task.attempts >= maxAttempts) {
-                    await prismaClient.agentTask.updateMany({
+                const executionBudgetStarts = task.status === "planned" ||
+                    (task.status === "awaiting_approval" && !task.startedAt);
+                if (task.attempts >= maxAttempts && !executionBudgetStarts) {
+                    const exhausted = await prismaClient.agentTask.updateMany({
                         where: {
                             ...(taskIdFilter ? { id: taskIdFilter } : { id: task.id }),
                             status: task.status,
@@ -310,7 +333,19 @@ function createTaskWorker({
                             leaseExpiresAt: null
                         }
                     });
-                    taskLog("error", "Task attempts exhausted", task.id, { status: "failed" });
+                    if (exhausted.count === 1 && prismaClient.agentTaskStep?.updateMany) {
+                        await prismaClient.agentTaskStep.updateMany({
+                            where: { taskId: task.id, status: "retrying" },
+                            data: {
+                                status: "failed",
+                                error: `Maximum task attempts (${maxAttempts}) reached.`,
+                                completedAt: now()
+                            }
+                        });
+                    }
+                    if (exhausted.count === 1) {
+                        taskLog("error", "Task attempts exhausted", task.id, { status: "failed" });
+                    }
                     continue;
                 }
                 if (!isTaskApproved(task)) continue;

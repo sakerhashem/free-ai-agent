@@ -104,10 +104,13 @@ function createTaskPlanner({
         const leaseDurationMs = Number.isInteger(options.leaseDurationMs) && options.leaseDurationMs >= 1000
             ? options.leaseDurationMs
             : 60 * 1000;
+        const maxAttempts = Number.isInteger(currentTask.maxAttempts) && currentTask.maxAttempts > 0
+            ? currentTask.maxAttempts
+            : 3;
         const claimWhere = workerId
             ? {
                 id: currentTask.id,
-                attempts: { lt: Number.isInteger(currentTask.maxAttempts) ? currentTask.maxAttempts : 3 },
+                attempts: { lt: maxAttempts },
                 nextRunAt: { lte: new Date() },
                 OR: [
                     { status: { in: ["queued", "planning_failed"] } },
@@ -123,6 +126,7 @@ function createTaskPlanner({
             }
             : {
                 id: currentTask.id,
+                attempts: { lt: maxAttempts },
                 status: { in: ["queued", "planning_failed"] }
             };
         const claim = await prismaClient.agentTask.updateMany({
@@ -130,22 +134,45 @@ function createTaskPlanner({
             data: {
                 status: "planning",
                 error: null,
+                attempts: { increment: 1 },
                 ...(workerId ? {
                     workerId,
-                    leaseExpiresAt: new Date(Date.now() + leaseDurationMs),
-                    attempts: { increment: 1 }
+                    leaseExpiresAt: new Date(Date.now() + leaseDurationMs)
                 } : {})
             }
         });
 
         if (claim.count !== 1) {
-            const latestTask = await prismaClient.agentTask.findUnique({
+            let latestTask = await prismaClient.agentTask.findUnique({
                 where: { id: currentTask.id },
                 include: { steps: true }
             });
 
+            if (latestTask?.status === "planning_failed" && latestTask.attempts >= maxAttempts) {
+                await prismaClient.agentTask.updateMany({
+                    where: {
+                        id: currentTask.id,
+                        status: "planning_failed",
+                        attempts: { gte: maxAttempts }
+                    },
+                    data: {
+                        status: "failed",
+                        error: latestTask.error || `Maximum planning attempts (${maxAttempts}) reached.`,
+                        failedAt: new Date()
+                    }
+                });
+                latestTask = await prismaClient.agentTask.findUnique({
+                    where: { id: currentTask.id },
+                    include: { steps: true }
+                });
+            }
+
             return {
-                kind: latestTask?.status === "planned" ? "already_planned" : "in_progress",
+                kind: latestTask?.status === "planned"
+                    ? "already_planned"
+                    : latestTask?.status === "failed"
+                        ? "failed"
+                        : "in_progress",
                 task: latestTask
             };
         }
@@ -187,6 +214,7 @@ function createTaskPlanner({
                     data: {
                         plan,
                         status: "planned",
+                        attempts: 0,
                         error: null,
                         workerId: null,
                         leaseExpiresAt: null

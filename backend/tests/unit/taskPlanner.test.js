@@ -28,6 +28,7 @@ function matchesWhere(record, where) {
         if (condition && typeof condition === "object" && !(condition instanceof Date)) {
             if (Object.hasOwn(condition, "in") && !condition.in.includes(value)) return false;
             if (Object.hasOwn(condition, "lt") && !(value < condition.lt)) return false;
+            if (Object.hasOwn(condition, "gte") && !(value >= condition.gte)) return false;
             if (Object.hasOwn(condition, "lte") && !(value <= condition.lte)) return false;
             if (Object.hasOwn(condition, "not") && value === condition.not) return false;
         } else if (value !== condition) {
@@ -130,6 +131,7 @@ test("validates and saves a plan before marking the task planned", async () => {
     assert.equal(prismaClient.steps[0].toolName, "web_search");
     assert.equal(prismaClient.steps[1].toolName, "analyze_text");
     assert.equal(prismaClient.task.plan.steps.length, 2);
+    assert.equal(prismaClient.task.attempts, 0);
 });
 
 test("worker planning claims the task with its lease and clears ownership when saved", async () => {
@@ -147,7 +149,7 @@ test("worker planning claims the task with its lease and clears ownership when s
 
     assert.equal(result.kind, "planned");
     assert.equal(prismaClient.task.status, "planned");
-    assert.equal(prismaClient.task.attempts, 1);
+    assert.equal(prismaClient.task.attempts, 0);
     assert.equal(prismaClient.task.workerId, null);
     assert.equal(prismaClient.task.leaseExpiresAt, null);
 });
@@ -174,9 +176,49 @@ test("worker planner can reclaim a planning task after its lease expires", async
     });
 
     assert.equal(result.kind, "planned");
-    assert.equal(prismaClient.task.attempts, 2);
+    assert.equal(prismaClient.task.attempts, 0);
     assert.equal(prismaClient.task.status, "planned");
     assert.equal(prismaClient.task.workerId, null);
+});
+
+test("bounds planning failures separately and does not invoke the planner beyond maxAttempts", async () => {
+    const prismaClient = createFakePrisma();
+    prismaClient.task.maxAttempts = 2;
+    let generationCount = 0;
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async () => {
+            generationCount += 1;
+            throw new Error("temporary planning provider failure");
+        },
+        loggerInstance: silentLogger
+    });
+
+    await assert.rejects(planner.planTask(taskFixture()), /temporary planning provider failure/);
+    assert.equal(prismaClient.task.attempts, 1);
+    await assert.rejects(planner.planTask(taskFixture()), /temporary planning provider failure/);
+    assert.equal(prismaClient.task.attempts, 2);
+
+    const exhausted = await planner.planTask(taskFixture());
+    assert.equal(exhausted.kind, "failed");
+    assert.equal(prismaClient.task.status, "failed");
+    assert.equal(generationCount, 2);
+});
+
+test("successful planning resets the phase counter for a fresh execution retry budget", async () => {
+    const prismaClient = createFakePrisma();
+    prismaClient.task.attempts = 2;
+    prismaClient.task.status = "planning_failed";
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async () => validResponse,
+        loggerInstance: silentLogger
+    });
+
+    const result = await planner.planTask(taskFixture());
+
+    assert.equal(result.kind, "planned");
+    assert.equal(prismaClient.task.attempts, 0);
 });
 
 test("planner prompt derives the exact execution allowlist and requires a tool for every step", () => {

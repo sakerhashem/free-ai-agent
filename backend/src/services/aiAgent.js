@@ -8,6 +8,57 @@ const selectModels = require("./modelSelection");
 const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
 const { logger } = require("./logger");
 const validateAgentMessages = require("./validateAgentMessages");
+const { getHttpStatus, getRetryAfterMs, classifyExternalError } = require("./retryPolicy");
+
+async function runModelFallback({
+    sortedModels,
+    messages,
+    modelOptions = {},
+    send = sendToModel,
+    isInCooldown = isModelInCooldown,
+    clearCooldown = clearModelCooldown,
+    markFailure = markModelFailure,
+    loggerInstance = logger
+}) {
+    const errors = [];
+
+    for (const model of sortedModels) {
+        if (isInCooldown(model)) {
+            loggerInstance.debug("Skipping model in cooldown", { provider: model.provider, model: model.id });
+            continue;
+        }
+
+        try {
+            loggerInstance.info("Trying model", { provider: model.provider, model: model.id });
+            const answer = await send(model, messages, modelOptions);
+            clearCooldown(model);
+            loggerInstance.info("Model response succeeded", { provider: model.provider, model: model.id });
+            return { model, answer, errors };
+        } catch (error) {
+            const errorMessage = error.response?.data?.error?.message || error.message;
+            loggerInstance.error("Model request failed", {
+                provider: model.provider,
+                model: model.id,
+                httpStatus: error.status ?? error.response?.status ?? null,
+                errorCategory: error.errorCategory || null,
+                service: error.service || model.provider,
+                error
+            });
+            markFailure(model, error);
+            const classification = classifyExternalError(error);
+            errors.push({
+                provider: model.provider,
+                model: model.id,
+                error: errorMessage,
+                httpStatus: getHttpStatus(error),
+                errorCategory: classification.category,
+                retryAfterMs: getRetryAfterMs(error)
+            });
+        }
+    }
+
+    return { model: null, answer: null, errors };
+}
 
 // Centrale AI-agent
 async function askAgent(messages, modelOptions = {}) {
@@ -54,47 +105,10 @@ async function askAgent(messages, modelOptions = {}) {
         throw new Error("No available free model found");
     }
 
-    const errors = [];
+    const { model, answer, errors } = await runModelFallback({ sortedModels, messages, modelOptions });
 
-    // Modellen proberen totdat er een geldig antwoord komt
-    for (const model of sortedModels) {
-        if (isModelInCooldown(model)) {
-            logger.debug("Skipping model in cooldown", { provider: model.provider, model: model.id });
-            continue;
-        }
-
-        try {
-            logger.info("Trying model", { provider: model.provider, model: model.id });
-
-            const answer = await sendToModel(model, messages, modelOptions);
-
-            clearModelCooldown(model);
-
-            logger.info("Model response succeeded", { provider: model.provider, model: model.id });
-
-            return {
-                success: true,
-                provider: model.provider,
-                model: model.id,
-                taskType,
-                answer
-            };
-
-        } catch (error) {
-            const errorMessage =
-                error.response?.data?.error?.message ||
-                error.message;
-
-            logger.error("Model request failed", { provider: model.provider, model: model.id, error });
-
-            markModelFailure(model, error);
-
-            errors.push({
-                provider: model.provider,
-                model: model.id,
-                error: errorMessage
-            });
-        }
+    if (model) {
+        return { success: true, provider: model.provider, model: model.id, taskType, answer };
     }
 
     if (errors.length === 0) {
@@ -103,9 +117,16 @@ async function askAgent(messages, modelOptions = {}) {
         );
     }
 
-    throw new Error(
-        `All available models failed: ${JSON.stringify(errors)}`
-    );
+    const failure = new Error(`All available models failed: ${JSON.stringify(errors)}`);
+    const rateLimitFailures = errors.filter(error => error.errorCategory === "rate_limited");
+    if (rateLimitFailures.length > 0) {
+        failure.errorCategory = "rate_limited";
+        failure.status = 429;
+        failure.service = rateLimitFailures.map(error => error.provider).join(", ");
+        failure.retryAfterMs = Math.max(...rateLimitFailures.map(error => error.retryAfterMs || 0));
+    }
+    throw failure;
 }
 
 module.exports = askAgent;
+module.exports.runModelFallback = runModelFallback;

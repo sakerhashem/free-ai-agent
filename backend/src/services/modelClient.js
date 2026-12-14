@@ -1,5 +1,6 @@
 
 const axios = require("axios");
+const getProviderRequestGate = require("./providerRequestGate");
 
 const SYSTEM_INSTRUCTION = `
 You are a helpful AI assistant.
@@ -19,7 +20,7 @@ RESPONSE RULES:
 - Preserve the conversation context.
 `;
 
-async function sendToModel(model, messages, options = {}) {
+async function sendToModelRequest(model, messages, options = {}) {
     const { provider, id } = model;
     const systemInstruction =
         typeof options.systemInstruction === "string"
@@ -132,4 +133,12 @@ async function sendToModel(model, messages, options = {}) {
     return content.trim();
 }
 
+async function sendToModel(model, messages, options = {}) {
+    if (!model || typeof model.provider !== "string") {
+        throw new TypeError("A model provider is required.");
+    }
+    return getProviderRequestGate(model.provider).run(() => sendToModelRequest(model, messages, options));
+}
+
 module.exports = sendToModel;
+module.exports.getProviderRequestGate = getProviderRequestGate;
