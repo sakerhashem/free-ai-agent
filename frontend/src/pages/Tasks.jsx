@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { createTask, getTask, getTasks } from "../services/taskService";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
@@ -17,6 +19,22 @@ function formatJson(value) {
     if (value == null) return "";
     if (typeof value === "string") return value;
     return JSON.stringify(value, null, 2);
+}
+
+function collectSources(value, sources = new Set()) {
+    if (typeof value === "string") {
+        const matches = value.match(/https?:\/\/[^\s"'<>]+/g) || [];
+        matches.forEach(source => sources.add(source.replace(/[),.;]+$/, "")));
+    } else if (Array.isArray(value)) {
+        value.forEach(item => collectSources(item, sources));
+    } else if (value && typeof value === "object") {
+        Object.values(value).forEach(item => collectSources(item, sources));
+    }
+    return [...sources];
+}
+
+function safeTextList(value) {
+    return Array.isArray(value) ? value.filter(item => typeof item === "string") : [];
 }
 
 function StatusBadge({ status }) {
@@ -144,6 +162,11 @@ function Tasks() {
     const displayedTask = selectedTask?.id === selectedId ? selectedTask : null;
     const steps = [...(displayedTask?.steps || [])].sort((a, b) => a.stepNumber - b.stepNumber);
     const progress = Math.min(100, Math.max(0, Number(displayedTask?.progress) || 0));
+    const report = displayedTask?.result?.format === "task-final-report-v1" ? displayedTask.result : null;
+    const findings = safeTextList(report?.findings);
+    const comparisons = safeTextList(report?.comparisons);
+    const conclusions = safeTextList(report?.conclusions);
+    const missingInformation = safeTextList(report?.missingInformation);
 
     return (
         <main className="tasks-page">
@@ -251,10 +274,31 @@ function Tasks() {
                                 )}
 
                                 {displayedTask.result != null && (
-                                    <div className="task-output-block">
-                                        <h4>Task result</h4>
-                                        <pre>{formatJson(displayedTask.result)}</pre>
-                                    </div>
+                                    report ? (
+                                        <section className="task-final-report" aria-label="Final task report">
+                                            <div className="task-report-heading">
+                                                <h4>Final report</h4>
+                                                <span>{report.provider && report.model
+                                                    ? `Prepared with ${report.provider} · ${report.model}`
+                                                    : "Prepared from stored step results"}</span>
+                                            </div>
+                                            <section>
+                                                <h5>Summary</h5>
+                                                <p>{typeof report.summary === "string" && report.summary.trim() ? report.summary : "No summary is available in this stored report."}</p>
+                                            </section>
+                                            {findings.length > 0 && <section><h5>Findings</h5><ul>{findings.map((item, index) => <li key={index}><ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown></li>)}</ul></section>}
+                                            {comparisons.length > 0 && <section><h5>Comparisons</h5><ul>{comparisons.map((item, index) => <li key={index}><ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown></li>)}</ul></section>}
+                                            {conclusions.length > 0 && <section><h5>Conclusions</h5><ul>{conclusions.map((item, index) => <li key={index}><ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown></li>)}</ul></section>}
+                                            {missingInformation.length > 0 && <section className="task-report-missing"><h5>Missing information</h5><ul>{missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
+                                            {collectSources(report.stepResults).length > 0 && <section><h5>Sources in stored step results</h5><ul className="task-report-sources">{collectSources(report.stepResults).map(source => <li key={source}><a href={source} target="_blank" rel="noreferrer">{source}</a></li>)}</ul></section>}
+                                            <details className="task-raw-json"><summary>Original task result JSON</summary><pre>{formatJson(report)}</pre></details>
+                                        </section>
+                                    ) : (
+                                        <details className="task-output-block task-raw-json">
+                                            <summary>{displayedTask.status === "completed" ? "Stored result (older task format)" : "Task result JSON"}</summary>
+                                            <pre>{formatJson(displayedTask.result)}</pre>
+                                        </details>
+                                    )
                                 )}
 
                                 <div className="task-steps-heading">
@@ -277,10 +321,10 @@ function Tasks() {
                                                 <p className="task-step-attempts">Attempts {step.attempts ?? 0}/{step.maxAttempts ?? 3}</p>
                                                 {step.error && <p className="task-error-inline">{step.error}</p>}
                                                 {step.output != null && (
-                                                    <div className="task-output-block">
-                                                        <h4>Step result</h4>
+                                                    <details className="task-output-block">
+                                                        <summary>Step result · original JSON</summary>
                                                         <pre>{formatJson(step.output)}</pre>
-                                                    </div>
+                                                    </details>
                                                 )}
                                             </li>
                                         ))}

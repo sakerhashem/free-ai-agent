@@ -1400,6 +1400,36 @@
     border-radius: 8px;
 }
 
+.task-final-report {
+    display: grid;
+    gap: 16px;
+    margin-top: 20px;
+    padding: 18px;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+    background: #f8fbff;
+    color: #1e293b;
+    overflow-wrap: anywhere;
+}
+
+.task-final-report section { min-width: 0; }
+.task-final-report h4,
+.task-final-report h5 { margin: 0 0 7px; color: #0f172a; }
+.task-final-report h4 { font-size: 17px; }
+.task-final-report h5 { font-size: 13px; }
+.task-final-report p,
+.task-final-report ul { margin: 0; font-size: 13px; line-height: 1.65; }
+.task-final-report ul { padding-left: 20px; }
+.task-final-report li + li { margin-top: 5px; }
+.task-final-report li p { margin: 0; }
+.task-report-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.task-report-heading span { color: #64748b; font-size: 11px; }
+.task-report-missing { padding: 12px; border: 1px solid #fde68a; border-radius: 7px; background: #fffbeb; }
+.task-report-sources a { color: #1d4ed8; overflow-wrap: anywhere; }
+.task-raw-json summary,
+.task-output-block summary { cursor: pointer; color: #334155; font-size: 12px; font-weight: 600; }
+.task-raw-json pre { margin-top: 10px; }
+
 .task-error-block,
 .task-error-inline {
     background: #fff7f7;

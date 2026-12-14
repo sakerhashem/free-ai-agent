@@ -105,6 +105,15 @@ function makeService(prismaClient, tools, extras = {}) {
     return createTaskExecutionService({
         prismaClient,
         tools,
+        createReport: async (_task, steps) => ({
+            format: "task-final-report-v1",
+            summary: "Test summary",
+            findings: [],
+            comparisons: [],
+            conclusions: [],
+            missingInformation: [],
+            stepResults: steps.map(step => ({ stepNumber: step.stepNumber, output: step.output }))
+        }),
         loggerInstance: silentLogger,
         sleep: async () => {},
         makeWorkerId: () => "worker-test",
@@ -136,6 +145,7 @@ test("executes an allowlisted step and persists output, status, and completion",
     assert.deepEqual(db.state.steps[0].output, { analyzed: "Renewable energy Belgium" });
     assert.equal(db.state.task.status, "completed");
     assert.equal(db.state.task.progress, 100);
+    assert.equal(db.state.task.result.summary, "Test summary");
 });
 
 test("starts a fresh execution budget for a persisted plan from the previous retry semantics", async () => {
@@ -434,4 +444,71 @@ test("returns a cancelled task without trying to claim it", async () => {
     assert.equal(result.kind, "cancelled");
     assert.equal(invoked, false);
     assert.equal(db.state.task.attempts, 0);
+});
+
+test("does not mark a task complete when final report generation fails and preserves step output", async () => {
+    const db = fakePrisma();
+    const service = makeService(db, { analyze_text: textTool }, {
+        createReport: async () => { throw new Error("report provider temporarily unavailable"); }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /report provider temporarily unavailable/);
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, { analyzed: "Renewable energy Belgium" });
+    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.result, undefined);
+});
+
+test("retries report processing without repeating completed step actions", async () => {
+    const db = fakePrisma();
+    let toolCalls = 0;
+    let reportCalls = 0;
+    const service = makeService(db, {
+        analyze_text: { ...textTool, execute: input => { toolCalls += 1; return { analyzed: input.text }; } }
+    }, {
+        createReport: async (_task, steps) => {
+            reportCalls += 1;
+            if (reportCalls === 1) throw new Error("temporary report failure");
+            return { format: "task-final-report-v1", summary: "Recovered", stepResults: steps.map(step => step.output) };
+        }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /temporary report failure/);
+    const resumed = await service.executeTask("task-1");
+
+    assert.equal(resumed.kind, "completed");
+    assert.equal(toolCalls, 1);
+    assert.equal(reportCalls, 2);
+    assert.deepEqual(db.state.task.result.stepResults, [{ analyzed: "Renewable energy Belgium" }]);
+    assert.equal(db.state.steps[0].attempts, 1);
+});
+
+test("reuses an already persisted final report on an execution retry", async () => {
+    const persistedReport = { format: "task-final-report-v1", summary: "Already stored" };
+    const db = fakePrisma({
+        steps: [makeStep(1, { status: "completed", output: { source: "https://example.test" } })],
+        task: { status: "execution_failed", attempts: 1, result: persistedReport }
+    });
+    let reportCalls = 0;
+    const result = await makeService(db, { analyze_text: textTool }, {
+        createReport: async () => { reportCalls += 1; throw new Error("must not regenerate"); }
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.equal(reportCalls, 0);
+    assert.deepEqual(db.state.task.result, persistedReport);
+    assert.equal(db.state.steps[0].attempts, 0);
+});
+
+test("returns legacy completed tasks without rewriting their existing result", async () => {
+    const legacyResult = { old: "stored result" };
+    const db = fakePrisma({ task: { status: "completed", result: legacyResult } });
+    let reportCalls = 0;
+    const result = await makeService(db, { analyze_text: textTool }, {
+        createReport: async () => { reportCalls += 1; return {}; }
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.equal(reportCalls, 0);
+    assert.deepEqual(db.state.task.result, legacyResult);
 });

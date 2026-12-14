@@ -1,6 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const prisma = require("../database/prismaClient");
 const { SAFE_TOOLS } = require("./taskTools");
+const createFinalReport = require("./taskReportService");
 const { logger } = require("./logger");
 const {
     calculateRetryDelay,
@@ -22,6 +23,7 @@ function safeErrorMessage(error) {
 function createTaskExecutionService({
     prismaClient = prisma,
     tools = SAFE_TOOLS,
+    createReport = createFinalReport,
     loggerInstance = logger,
     makeWorkerId = randomUUID,
     sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
@@ -482,9 +484,15 @@ function createTaskExecutionService({
                 return response("failed", taskId, { error: "Execution stopped before every step completed." });
             }
 
-            await prismaClient.agentTask.updateMany({
+            // Step outputs are already durable. Only finalize after the report is generated;
+            // on a retry, reuse a report that may have been stored before an interrupted finalize.
+            const report = finalTask.result?.format === "task-final-report-v1"
+                ? finalTask.result
+                : await createReport(finalTask, finalTask.steps);
+            const finalized = await prismaClient.agentTask.updateMany({
                 where: { id: taskId, status: "running", workerId },
                 data: {
+                    result: report,
                     status: "completed",
                     progress: 100,
                     completedAt: now(),
@@ -493,6 +501,11 @@ function createTaskExecutionService({
                     error: null
                 }
             });
+            if (finalized.count !== 1) {
+                const current = await readTask(taskId);
+                if (current?.status === "cancelled") return { kind: "cancelled", task: current };
+                return { kind: "in_progress", task: current };
+            }
             return response("completed", taskId);
         } catch (error) {
             const message = safeErrorMessage(error);
