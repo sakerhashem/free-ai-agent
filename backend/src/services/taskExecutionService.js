@@ -25,26 +25,140 @@ function safeErrorMessage(error) {
 }
 
 const MAX_ANALYSIS_INPUT_CHARS = 5000;
+const MAX_ANALYSIS_DESCRIPTION_CHARS = 2000;
+const ANALYSIS_STOP_WORDS = new Set([
+    "about", "after", "also", "among", "and", "are", "been", "before", "being", "between",
+    "but", "can", "could", "from", "have", "into", "into", "its", "more", "most", "other",
+    "over", "same", "should", "some", "such", "than", "that", "the", "their", "them", "then",
+    "there", "these", "they", "this", "those", "through", "under", "using", "was", "were", "what",
+    "when", "where", "which", "while", "with", "would", "your", "about", "compare", "research"
+]);
 
-function buildAnalysisText(task, step) {
-    const evidence = (task?.steps || [])
+function analysisTokens(text) {
+    return new Set((String(text || "").toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])
+        .filter(token => !ANALYSIS_STOP_WORDS.has(token)));
+}
+
+function overlapScore(text, relevantTokens) {
+    const tokens = analysisTokens(text);
+    let score = 0;
+    for (const token of tokens) {
+        if (relevantTokens.has(token)) score += 1;
+    }
+    return score;
+}
+
+function safeText(value, maxLength) {
+    const clean = String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (clean.length <= maxLength) return clean;
+    let prefix = clean.slice(0, maxLength);
+    const lastCode = prefix.charCodeAt(prefix.length - 1);
+    if (lastCode >= 0xD800 && lastCode <= 0xDBFF) prefix = prefix.slice(0, -1);
+    return prefix;
+}
+
+function extractPreviousSearchBuckets(task, step, relevantTokens) {
+    return (task?.steps || [])
         .filter(previous => previous.stepNumber < step.stepNumber &&
             previous.status === "completed" && previous.toolName === "web_search")
         .sort((a, b) => a.stepNumber - b.stepNumber)
-        .flatMap(previous => {
+        .map(previous => {
             const output = previous.output;
-            if (!Array.isArray(output?.results)) return [];
-            const rows = output.results.map(result =>
-                `- ${result.title} (${result.domain || "unknown domain"}; ${result.url}): ${result.snippet}`
-            );
-            return [`Search ${previous.stepNumber}: ${output.query || previous.description}`, ...rows];
+            if (!Array.isArray(output?.results)) return null;
+            const query = safeText(output.query || previous.description, 240);
+            const results = output.results.map((result, index) => {
+                if (!result || typeof result !== "object") return null;
+                const title = safeText(result.title, 160);
+                const snippet = safeText(result.snippet ?? result.content, 250);
+                let url = safeText(result.url, 900);
+                try {
+                    const parsed = new URL(url);
+                    if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+                        return null;
+                    }
+                    url = parsed.toString();
+                } catch {
+                    return null;
+                }
+                if (!title && !snippet) return null;
+                const domain = safeText(result.domain || new URL(url).hostname, 253);
+                const score = overlapScore(`${title} ${snippet} ${domain}`, relevantTokens);
+                return { title, snippet, url, domain, score, index };
+            }).filter(Boolean).sort((a, b) => b.score - a.score || a.index - b.index);
+            if (results.length === 0) return null;
+            return {
+                stepNumber: previous.stepNumber,
+                query,
+                queryScore: overlapScore(query, relevantTokens),
+                results
+            };
         })
-        .join("\n");
-    if (!evidence) return step.description;
-    const heading = `Task: ${task?.title || "Research task"}\nAnalysis: ${step.description}\nPrior web research:\n`;
-    const combined = `${heading}${evidence}`;
-    if (combined.length <= MAX_ANALYSIS_INPUT_CHARS) return combined;
-    return `${combined.slice(0, MAX_ANALYSIS_INPUT_CHARS - 20)}\n[Evidence truncated]`;
+        .filter(Boolean)
+        .sort((a, b) => b.queryScore - a.queryScore || a.stepNumber - b.stepNumber);
+}
+
+function truncateToCodeUnitBudget(text, maxLength) {
+    if (text.length <= maxLength) return text;
+    let result = text.slice(0, maxLength);
+    const lastCode = result.charCodeAt(result.length - 1);
+    if (lastCode >= 0xD800 && lastCode <= 0xDBFF) result = result.slice(0, -1);
+    return result;
+}
+
+function truncateAtWordBoundary(text, maxLength) {
+    if (text.length <= maxLength) return text;
+    if (maxLength <= 1) return "…".slice(0, maxLength);
+    let result = truncateToCodeUnitBudget(text, maxLength - 1);
+    const boundary = result.lastIndexOf(" ");
+    if (boundary >= Math.floor(maxLength * 0.6)) result = result.slice(0, boundary);
+    return `${result.trimEnd()}…`;
+}
+
+function buildAnalysisText(task, step) {
+    const description = safeText(step?.description, MAX_ANALYSIS_INPUT_CHARS);
+    const relevantTokens = analysisTokens(`${task?.title || ""} ${task?.description || ""} ${description}`);
+    const buckets = extractPreviousSearchBuckets(task, step, relevantTokens);
+    if (buckets.length === 0) return description;
+
+    const analysisDescription = safeText(description, MAX_ANALYSIS_DESCRIPTION_CHARS);
+    const heading = `Task: ${safeText(task?.title || "Research task", 160)}\nAnalysis: ${analysisDescription}\nPrior web research:\n`;
+    const orderedResults = [];
+    const cursors = buckets.map(() => 0);
+    // Take one result per search step per round so an early, large result set
+    // cannot consume the complete budget before later queries are represented.
+    while (buckets.some((bucket, index) => cursors[index] < bucket.results.length)) {
+        for (let bucketIndex = 0; bucketIndex < buckets.length; bucketIndex += 1) {
+            const result = buckets[bucketIndex].results[cursors[bucketIndex]];
+            if (!result) continue;
+            orderedResults.push({ bucket: buckets[bucketIndex], result });
+            cursors[bucketIndex] += 1;
+        }
+    }
+
+    const marker = "[More search results omitted to fit the 5000-character analysis limit.]";
+    const contentLimit = Math.max(0, MAX_ANALYSIS_INPUT_CHARS - marker.length - 1);
+    let text = heading;
+    let truncated = false;
+    for (let index = 0; index < orderedResults.length; index += 1) {
+        const { bucket, result } = orderedResults[index];
+        const prefix = `${text.endsWith("\n") ? "" : "\n"}Search ${bucket.stepNumber} (${bucket.query || "query unavailable"})\nTitle: ${result.title || "Untitled result"}\nURL: ${result.url}\nDomain: ${result.domain}\nSnippet: `;
+        const lineEnding = "\n";
+        const availableSnippetChars = contentLimit - text.length - prefix.length - lineEnding.length;
+        if (availableSnippetChars < 0) {
+            truncated = true;
+            break;
+        }
+        const snippet = truncateAtWordBoundary(result.snippet, availableSnippetChars);
+        if (snippet.length < result.snippet.length) truncated = true;
+        text += `${prefix}${snippet}${lineEnding}`;
+        if (truncated && text.length >= contentLimit) break;
+    }
+
+    if (truncated) {
+        const separator = text.endsWith("\n") ? "" : "\n";
+        text += `${separator}${marker}`;
+    }
+    return truncateToCodeUnitBudget(text, MAX_ANALYSIS_INPUT_CHARS);
 }
 
 function createTaskExecutionService({
@@ -699,3 +813,5 @@ const defaultExecutionService = createTaskExecutionService();
 module.exports = defaultExecutionService.executeTask;
 module.exports.createTaskExecutionService = createTaskExecutionService;
 module.exports.LEASE_DURATION_MS = LEASE_DURATION_MS;
+module.exports.buildAnalysisText = buildAnalysisText;
+module.exports.MAX_ANALYSIS_INPUT_CHARS = MAX_ANALYSIS_INPUT_CHARS;
