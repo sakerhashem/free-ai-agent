@@ -368,7 +368,7 @@ function createTaskWorker({
 
     async function renewLeases() {
         const taskIds = [...activeTasks.keys()];
-        if (stopping || taskIds.length === 0) return 0;
+        if (taskIds.length === 0) return 0;
 
         try {
             const result = await prismaClient.agentTask.updateMany({
@@ -427,9 +427,7 @@ function createTaskWorker({
 
         stopping = true;
         if (pollTimer) clearTimeoutFn(pollTimer);
-        if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
         pollTimer = null;
-        heartbeatTimer = null;
 
         const draining = (async () => {
             if (pollPromise) await pollPromise;
@@ -444,6 +442,8 @@ function createTaskWorker({
             })
         ]);
         if (timeoutHandle) clearTimeoutFn(timeoutHandle);
+        if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
+        heartbeatTimer = null;
 
         const activeTaskIds = [...activeTasks.keys()];
         loggerInstance.info(outcome === "drained"

@@ -35,6 +35,8 @@ function matches(record, where) {
             if (Object.hasOwn(condition, "lt") && !(actual < condition.lt)) return false;
             if (Object.hasOwn(condition, "gte") && !(actual >= condition.gte)) return false;
             if (Object.hasOwn(condition, "lte") && !(actual <= condition.lte)) return false;
+            if (Object.hasOwn(condition, "gt") && !(actual > condition.gt)) return false;
+            if (Object.hasOwn(condition, "notIn") && condition.notIn.includes(actual)) return false;
         } else if (actual !== condition) {
             return false;
         }
@@ -98,6 +100,7 @@ function fakePrisma({ steps = [makeStep(1)], task = {}, failStepUpdate } = {}) {
             }
         }
     };
+    client.$transaction = operation => operation(client);
     return client;
 }
 
@@ -170,6 +173,23 @@ test("rejects an unallowlisted tool without invoking a tool", async () => {
     assert.match(db.state.steps[0].error, /not allowed/);
 });
 
+test("preflights the full plan so a later invalid tool prevents all step execution", async () => {
+    const db = fakePrisma({ steps: [
+        makeStep(1),
+        makeStep(2, { toolName: null })
+    ] });
+    let calls = 0;
+    const result = await makeService(db, {
+        analyze_text: { ...textTool, execute: input => { calls += 1; return { analyzed: input.text }; } }
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "failed");
+    assert.equal(calls, 0);
+    assert.equal(db.state.steps[0].status, "pending");
+    assert.equal(db.state.steps[1].status, "failed");
+    assert.equal(db.state.task.status, "failed");
+});
+
 test("validates input independently of the plan before execution", async () => {
     const db = fakePrisma({ steps: [makeStep(1, { input: { text: "ok", command: "rm" } })] });
     let invoked = false;
@@ -190,7 +210,7 @@ test("retries a transient failure and then completes the step", async () => {
         execute: () => {
             calls += 1;
             if (calls === 1) throw new Error("temporary lookup failure");
-            return { ok: true };
+            return { analysis: "Evidence found" };
         }
     };
 
@@ -242,7 +262,7 @@ test("defers a 429 step with Retry-After instead of burning immediate attempts",
 test("resumes after a rate limit without re-running an already completed step", async () => {
     const clock = new Date("2026-03-01T00:00:00.000Z");
     const db = fakePrisma({ steps: [
-        makeStep(1, { status: "completed", attempts: 1, output: { saved: true } }),
+        makeStep(1, { status: "completed", attempts: 1, output: { evidence: "saved" } }),
         makeStep(2, { status: "retrying", attempts: 1 })
     ] });
     const calls = [];
@@ -262,7 +282,7 @@ test("resumes after a rate limit without re-running an already completed step", 
     assert.equal(result.kind, "completed");
     assert.deepEqual(calls, ["Renewable energy Belgium"]);
     assert.equal(db.state.steps[0].status, "completed");
-    assert.deepEqual(db.state.steps[0].output, { saved: true });
+    assert.deepEqual(db.state.steps[0].output, { evidence: "saved" });
     assert.equal(db.state.steps[1].status, "completed");
 });
 
@@ -327,7 +347,7 @@ test("checks cancellation after a tool returns and does not complete the task", 
         execute: () => {
             db.state.task.status = "cancelled";
             db.state.steps[0].status = "cancelled";
-            return { read: true };
+            return { evidence: "read" };
         }
     };
 
@@ -353,7 +373,7 @@ test("blocks task approval before any step runs", async () => {
 test("blocks a step requiring approval and can resume after approval", async () => {
     const db = fakePrisma({ steps: [makeStep(1, { requiresApproval: true, approvalStatus: "pending" })] });
     let calls = 0;
-    const service = makeService(db, { analyze_text: { ...textTool, execute: () => { calls += 1; return { ok: true }; } } });
+    const service = makeService(db, { analyze_text: { ...textTool, execute: () => { calls += 1; return { analysis: "Evidence found" }; } } });
 
     const blocked = await service.executeTask("task-1");
     assert.equal(blocked.kind, "approval_required");
@@ -375,7 +395,7 @@ test("prevents a second executor from running a leased task", async () => {
     const service = makeService(db, {
         analyze_text: {
             validateInput: textTool.validateInput,
-            execute: async () => { calls += 1; await toolGate; return { ok: true }; }
+            execute: async () => { calls += 1; await toolGate; return { analysis: "Evidence found" }; }
         }
     });
 
@@ -391,8 +411,70 @@ test("prevents a second executor from running a leased task", async () => {
     assert.equal(db.state.steps[0].attempts, 1);
 });
 
+test("fences a stale worker result after another worker takes over the expired lease", async () => {
+    let clock = new Date("2026-01-01T00:00:00.000Z");
+    const db = fakePrisma();
+    let releaseA;
+    const gateA = new Promise(resolve => { releaseA = resolve; });
+    let calls = 0;
+    const tools = {
+        analyze_text: {
+            validateInput: textTool.validateInput,
+            execute: async () => {
+                calls += 1;
+                if (calls === 1) {
+                    await gateA;
+                    return { winner: "worker-a" };
+                }
+                return { winner: "worker-b" };
+            }
+        }
+    };
+    const workerA = makeService(db, tools, { now: () => clock });
+    const workerB = makeService(db, tools, { now: () => clock });
+
+    const executionA = workerA.executeTask("task-1", { workerId: "worker-a", leaseDurationMs: 1000 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(db.state.steps[0].status, "running");
+
+    clock = new Date(clock.getTime() + 16_000);
+    const deferredB = await workerB.executeTask("task-1", { workerId: "worker-b", leaseDurationMs: 1000 });
+    assert.equal(deferredB.kind, "in_progress");
+    assert.equal(db.state.task.workerId, "worker-a");
+    assert.equal(calls, 1);
+
+    releaseA();
+    const staleResult = await executionA;
+    assert.equal(staleResult.kind, "in_progress");
+    assert.equal(db.state.steps[0].status, "running");
+
+    clock = new Date(clock.getTime() + 7 * 60 * 1000);
+    const executionB = await workerB.executeTask("task-1", { workerId: "worker-b", leaseDurationMs: 1000 });
+    assert.equal(executionB.kind, "completed");
+    assert.deepEqual(db.state.steps[0].output, { winner: "worker-b" });
+    assert.equal(db.state.task.status, "completed");
+    assert.equal(calls, 2);
+});
+
+test("rejects unusable successful tool output and does not create a completed task", async () => {
+    const db = fakePrisma({ steps: [makeStep(1, { toolName: "web_search" })] });
+    const service = makeService(db, {
+        web_search: {
+            validateInput: value => value,
+            execute: async () => ({ results: [] })
+        }
+    });
+
+    const outcome = await service.executeTask("task-1");
+    assert.equal(outcome.kind, "failed");
+    assert.match(outcome.error, /no usable output/i);
+    assert.equal(db.state.steps[0].status, "failed");
+    assert.equal(db.state.task.status, "failed");
+    assert.notEqual(db.state.task.status, "completed");
+});
+
 test("recovers a running step after its task lease expires", async () => {
-    const old = new Date(Date.now() - 10_000);
+    const old = new Date(Date.now() - 8 * 60 * 1000);
     const db = fakePrisma({
         steps: [makeStep(1, { status: "running", attempts: 1, startedAt: old })],
         task: {
@@ -420,6 +502,7 @@ test("stores per-step progress and finishes only after all steps complete", asyn
     assert.equal(db.state.steps.every(step => step.status === "completed"), true);
     assert.equal(db.state.task.progress, 100);
     assert.equal(db.state.task.status, "completed");
+    assert.deepEqual(db.state.task.plan.steps.map(step => step.status), ["completed", "completed"]);
 });
 
 test("records database failures and releases the execution lease", async () => {
@@ -485,7 +568,15 @@ test("retries report processing without repeating completed step actions", async
         createReport: async (_task, steps) => {
             reportCalls += 1;
             if (reportCalls === 1) throw new Error("temporary report failure");
-            return { format: "task-final-report-v1", summary: "Recovered", stepResults: steps.map(step => step.output) };
+            return {
+                format: "task-final-report-v1",
+                summary: "Recovered",
+                findings: [],
+                comparisons: [],
+                conclusions: [],
+                missingInformation: [],
+                stepResults: steps.map(step => ({ stepNumber: step.stepNumber, output: step.output }))
+            };
         }
     });
 
@@ -495,12 +586,20 @@ test("retries report processing without repeating completed step actions", async
     assert.equal(resumed.kind, "completed");
     assert.equal(toolCalls, 1);
     assert.equal(reportCalls, 2);
-    assert.deepEqual(db.state.task.result.stepResults, [{ analyzed: "Renewable energy Belgium" }]);
+    assert.deepEqual(db.state.task.result.stepResults, [{ stepNumber: 1, output: { analyzed: "Renewable energy Belgium" } }]);
     assert.equal(db.state.steps[0].attempts, 1);
 });
 
 test("reuses an already persisted final report on an execution retry", async () => {
-    const persistedReport = { format: "task-final-report-v1", summary: "Already stored" };
+    const persistedReport = {
+        format: "task-final-report-v1",
+        summary: "Already stored",
+        findings: ["Existing finding"],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: [],
+        stepResults: [{ stepNumber: 1, output: { source: "https://example.test" } }]
+    };
     const db = fakePrisma({
         steps: [makeStep(1, { status: "completed", output: { source: "https://example.test" } })],
         task: { status: "execution_failed", attempts: 1, result: persistedReport }
@@ -516,7 +615,20 @@ test("reuses an already persisted final report on an execution retry", async () 
     assert.equal(db.state.steps[0].attempts, 0);
 });
 
-test("returns legacy completed tasks without rewriting their existing result", async () => {
+test("does not mark a task complete when report processing returns an incomplete report", async () => {
+    const db = fakePrisma();
+    const service = makeService(db, { analyze_text: textTool }, {
+        createReport: async () => ({ format: "task-final-report-v1", summary: "No stored step results" })
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /Final report is incomplete/);
+    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.result, undefined);
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, { analyzed: "Renewable energy Belgium" });
+});
+
+test("returns an integrity error for completed tasks with a legacy result", async () => {
     const legacyResult = { old: "stored result" };
     const db = fakePrisma({ task: { status: "completed", result: legacyResult } });
     let reportCalls = 0;
@@ -524,7 +636,28 @@ test("returns legacy completed tasks without rewriting their existing result", a
         createReport: async () => { reportCalls += 1; return {}; }
     }).executeTask("task-1");
 
-    assert.equal(result.kind, "completed");
+    assert.equal(result.kind, "integrity_error");
+    assert.match(result.error, /step 1 with status pending/i);
     assert.equal(reportCalls, 0);
     assert.deepEqual(db.state.task.result, legacyResult);
+});
+
+test("completed task with pending steps or missing report output is an integrity error and is not rewritten", async () => {
+    const result = {
+        format: "task-final-report-v1",
+        summary: "Looks complete",
+        findings: [],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: [],
+        stepResults: [{ stepNumber: 1, output: { analyzed: "old output" } }]
+    };
+    const db = fakePrisma({ task: { status: "completed", result } });
+    const beforeTask = { ...db.state.task };
+    const beforeStep = { ...db.state.steps[0] };
+    const outcome = await makeService(db, { analyze_text: textTool }).executeTask("task-1");
+    assert.equal(outcome.kind, "integrity_error");
+    assert.match(outcome.error, /step 1 with status pending/i);
+    assert.deepEqual(db.state.task, beforeTask);
+    assert.deepEqual(db.state.steps[0], beforeStep);
 });

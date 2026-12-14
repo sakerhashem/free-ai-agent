@@ -541,11 +541,14 @@ test("stops claiming and leaves active leases recoverable after shutdown timeout
     const db = makeDatabase([task]);
     let release;
     const gate = new Promise(resolve => { release = resolve; });
+    let heartbeatCleared = false;
     const worker = createTaskWorker({
         prismaClient: db,
         workerId: "worker-shutdown",
         config: workerConfig(),
         loggerInstance: silentLogger,
+        setIntervalFn: () => "heartbeat",
+        clearIntervalFn: () => { heartbeatCleared = true; },
         executeTask: async () => {
             Object.assign(db.tasks.get("shutdown"), {
                 status: "running",
@@ -557,13 +560,18 @@ test("stops claiming and leaves active leases recoverable after shutdown timeout
         }
     });
 
+    worker.start();
     await worker.pollOnce();
     await waitFor(() => worker.getState().activeTaskIds.length === 1);
-    const result = await worker.stop({ timeoutMs: 20 });
+    const stopping = worker.stop({ timeoutMs: 20 });
+    assert.equal(heartbeatCleared, false);
+    await worker.renewLeases();
+    const result = await stopping;
     assert.equal(result.timedOut, true);
     assert.deepEqual(result.activeTaskIds, ["shutdown"]);
     assert.equal(db.tasks.get("shutdown").workerId, "worker-shutdown");
-    assert.equal(db.updates.length, 0);
+    assert.equal(db.updates.some(update => update.data.leaseExpiresAt instanceof Date), true);
+    assert.equal(heartbeatCleared, true);
     release();
 });
 

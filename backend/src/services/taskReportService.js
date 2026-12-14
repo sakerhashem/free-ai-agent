@@ -1,6 +1,7 @@
 const askAgent = require("./aiAgent");
 const validateAgentMessages = require("./validateAgentMessages");
 const { logger } = require("./logger");
+const { hasUsableStepOutput } = require("./taskResultValidation");
 
 const REPORT_FORMAT = "task-final-report-v1";
 const MAX_EVIDENCE_MESSAGE_CHARS = 8500;
@@ -97,25 +98,24 @@ function createTaskReportService({ summarize = askAgent, loggerInstance = logger
             toolName: step.toolName,
             output: step.output ?? null
         }));
-        const missingSteps = completedSteps.filter(step => step.output == null).map(step => step.stepNumber);
-        if (completedSteps.length === 0 || stepResults.every(step => step.output == null)) {
-            const missingInformation = completedSteps.length === 0
-                ? ["No completed step results are available; no findings can be supported."]
-                : completedSteps.map(step => `Step ${step.stepNumber} has no stored output; its result is unavailable.`);
-            return {
-                format: REPORT_FORMAT,
-                generatedAt: now().toISOString(),
-                summary: "No research findings could be produced because completed steps have no stored output.",
-                findings: [],
-                comparisons: [],
-                conclusions: [],
-                missingInformation,
-                stepResults,
-                ...(task.result != null ? { preservedPreviousResult: task.result } : {}),
-                provider: null,
-                model: null
-            };
+        const missingOutputStep = (steps || []).find(step =>
+            step.status !== "completed" || !hasUsableStepOutput(step.output, step.toolName)
+        );
+        if (completedSteps.length === 0 || completedSteps.length !== (steps || []).length || missingOutputStep) {
+            const error = new Error(missingOutputStep
+                ? `Step ${missingOutputStep.stepNumber} has no usable stored output.`
+                : "No completed step results are available for the final report.");
+            error.errorCategory = "permanent";
+            error.service = "task_report_output";
+            loggerInstance.error("Final report rejected because step evidence is incomplete", {
+                taskId: task.id,
+                stepNumber: missingOutputStep?.stepNumber ?? null,
+                service: error.service,
+                error
+            });
+            throw error;
         }
+        const missingSteps = [];
 
         let messages;
         try {

@@ -1,8 +1,21 @@
 
 const prisma = require("../database/prismaClient");
+const { getCompletedTaskIntegrityError } = require("./taskResultValidation");
 
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
+function annotateTaskIntegrity(task) {
+    if (!task || task.status !== "completed") return task;
+    const error = getCompletedTaskIntegrityError(task);
+    return {
+        ...task,
+        integrity: error
+            ? { valid: false, status: "inconsistent", error }
+            : { valid: true, status: "consistent" }
+    };
+}
+
+function createAgentTaskService({ prismaClient = prisma, now = () => new Date() } = {}) {
 async function createAgentTask({ title, description, priority = 0 } = {}) {
     if (typeof description !== "string" || !description.trim()) {
         throw new TypeError("Task description is required.");
@@ -27,7 +40,7 @@ async function createAgentTask({ title, description, priority = 0 } = {}) {
         throw new TypeError("Priority must be an integer between 0 and 10.");
     }
 
-    return prisma.agentTask.create({
+    return prismaClient.agentTask.create({
         data: {
             title: cleanTitle,
             description: cleanDescription,
@@ -42,18 +55,20 @@ async function createAgentTask({ title, description, priority = 0 } = {}) {
 async function getAgentTasks({ limit = 20, status } = {}) {
     const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
 
-    return prisma.agentTask.findMany({
+    const tasks = await prismaClient.agentTask.findMany({
         where: status ? { status } : undefined,
         orderBy: [
             { priority: "desc" },
             { createdAt: "desc" }
         ],
-        take: safeLimit
+        take: safeLimit,
+        include: { steps: { orderBy: { stepNumber: "asc" } } }
     });
+    return tasks.map(annotateTaskIntegrity);
 }
 
 async function getAgentTask(id) {
-    return prisma.agentTask.findUnique({
+    const task = await prismaClient.agentTask.findUnique({
         where: { id },
         include: {
             steps: {
@@ -63,10 +78,11 @@ async function getAgentTask(id) {
             }
         }
     });
+    return annotateTaskIntegrity(task);
 }
 
 async function cancelAgentTask(id) {
-    return prisma.$transaction(async transaction => {
+    return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id }
         });
@@ -82,15 +98,23 @@ async function cancelAgentTask(id) {
             };
         }
 
-        const updatedTask = await transaction.agentTask.update({
-            where: { id },
+        const cancellation = await transaction.agentTask.updateMany({
+            where: { id, status: { notIn: TERMINAL_STATUSES } },
             data: {
                 status: "cancelled",
-                completedAt: new Date(),
+                completedAt: now(),
                 workerId: null,
                 leaseExpiresAt: null
             }
         });
+        if (cancellation.count !== 1) {
+            const latestTask = await transaction.agentTask.findUnique({ where: { id } });
+            if (!latestTask) return { kind: "not_found" };
+            if (TERMINAL_STATUSES.includes(latestTask.status)) {
+                return { kind: "already_finished", task: annotateTaskIntegrity(latestTask) };
+            }
+            return { kind: "in_progress", task: latestTask };
+        }
 
         await transaction.agentTaskStep.updateMany({
             where: {
@@ -104,16 +128,23 @@ async function cancelAgentTask(id) {
             }
         });
 
-        return {
-            kind: "cancelled",
-            task: updatedTask
-        };
+        const updatedTask = await transaction.agentTask.findUnique({ where: { id } });
+        return { kind: "cancelled", task: updatedTask };
     });
 }
 
-module.exports = {
+return {
     createAgentTask,
     getAgentTasks,
     getAgentTask,
     cancelAgentTask
+};
+}
+
+const defaultTaskService = createAgentTaskService();
+
+module.exports = {
+    ...defaultTaskService,
+    createAgentTaskService,
+    annotateTaskIntegrity
 };

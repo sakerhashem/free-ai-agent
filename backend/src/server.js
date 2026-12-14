@@ -770,6 +770,15 @@ app.get("/api/tasks/:id", async (req, res) => {
             });
         }
 
+        if (task.integrity?.valid === false) {
+            return res.status(409).json({
+                success: false,
+                code: "TASK_INTEGRITY_ERROR",
+                message: task.integrity.error,
+                task
+            });
+        }
+
         res.json({
             success: true,
             task
@@ -831,15 +840,17 @@ app.post("/api/tasks/:id/execute", operationLimiter, async (req, res) => {
             ? 404
             : result.kind === "completed"
                 ? 200
-                : result.kind === "failed"
+                : ["failed", "integrity_error"].includes(result.kind)
                     ? 422
                     : 409;
 
         return res.status(statusCode).json({
             success: result.kind === "completed",
+            ...(result.kind === "integrity_error" ? { code: "TASK_INTEGRITY_ERROR" } : {}),
             message: {
                 completed: "Task execution completed successfully.",
                 failed: "Task execution failed.",
+                integrity_error: result.error || "Stored task results are inconsistent.",
                 cancelled: "Task was cancelled.",
                 approval_required: "Approval is required before this step can run.",
                 in_progress: "Task is already being executed.",
@@ -874,6 +885,14 @@ app.patch("/api/tasks/:id/cancel", operationLimiter, async (req, res) => {
             return res.status(409).json({
                 success: false,
                 message: `Task is already ${result.task.status}.`
+            });
+        }
+
+        if (result.kind === "in_progress") {
+            return res.status(409).json({
+                success: false,
+                message: "Task status changed while cancellation was being applied.",
+                task: result.task
             });
         }
 

@@ -27,10 +27,10 @@ test("creates a structured report only from completed stored step outputs", asyn
         },
         now: () => new Date("2026-01-02T03:04:05.000Z")
     });
-    const output = { title: "Study", url: "https://example.test/study", value: 12 };
+    const output = { results: [{ title: "Study", url: "https://example.test/study", snippet: "Stored source" }] };
     const report = await createReport(task, [
         { stepNumber: 2, status: "completed", title: "Second", toolName: "web_search", output },
-        { stepNumber: 1, status: "failed", title: "Failed", output: { invented: false } }
+        { stepNumber: 1, status: "completed", title: "First", toolName: "analyze_text", output: { analysis: "Stored" } }
     ]);
 
     assert.ok(messages.some(message => message.content.includes("https://example.test/study")));
@@ -40,20 +40,20 @@ test("creates a structured report only from completed stored step outputs", asyn
     assert.equal(report.format, "task-final-report-v1");
     assert.equal(report.provider, "groq");
     assert.equal(report.summary, "The stored result describes one option.");
-    assert.deepEqual(report.stepResults, [{ stepNumber: 2, title: "Second", toolName: "web_search", output }]);
+    assert.deepEqual(report.stepResults.map(step => step.stepNumber), [1, 2]);
     assert.deepEqual(report.missingInformation, []);
     assert.equal(report.generatedAt, "2026-01-02T03:04:05.000Z");
 });
 
-test("states missing outputs explicitly and validates report output", async () => {
+test("rejects missing outputs before report generation", async () => {
+    let calls = 0;
     const createReport = createTaskReportService({
-        summarize: async () => ({ answer: JSON.stringify({ summary: "Evidence is limited." }) })
+        summarize: async () => { calls += 1; return { answer: JSON.stringify({ summary: "Evidence is limited." }) }; }
     });
-    const report = await createReport(task, [
+    await assert.rejects(createReport(task, [
         { stepNumber: 1, status: "completed", title: "No output", output: null }
-    ]);
-    assert.deepEqual(report.missingInformation, ["Step 1 has no stored output; its result is unavailable."]);
-    assert.deepEqual(report.stepResults[0].output, null);
+    ]), error => error.errorCategory === "permanent" && error.service === "task_report_output");
+    assert.equal(calls, 0);
     assert.throws(() => parseReport("not json"), /not valid JSON/);
     assert.throws(() => parseReport(JSON.stringify({ summary: "ok", findings: "not a list" })), /findings/);
 });
@@ -81,13 +81,12 @@ test("keeps every AI message within existing validation limits for large persist
     assert.doesNotThrow(() => validateAgentMessages(messages));
 });
 
-test("retains a previous non-report result inside the generated report", async () => {
+test("rejects a previous-result request when there are no usable step results", async () => {
     const previousResult = { historical: "keep this data" };
     const createReport = createTaskReportService({
         summarize: async () => ({ answer: JSON.stringify({ summary: "Current report" }) })
     });
-    const report = await createReport({ ...task, result: previousResult }, []);
-    assert.deepEqual(report.preservedPreviousResult, previousResult);
+    await assert.rejects(createReport({ ...task, result: previousResult }, []), /No completed step results/);
 });
 
 test("handles empty outputs without asking the model to invent findings", async () => {
@@ -95,29 +94,20 @@ test("handles empty outputs without asking the model to invent findings", async 
     const createReport = createTaskReportService({
         summarize: async () => { calls += 1; return { answer: "{}" }; }
     });
-    const report = await createReport(task, [
+    await assert.rejects(createReport(task, [
         { stepNumber: 1, status: "completed", output: null },
         { stepNumber: 2, status: "completed" }
-    ]);
+    ]), /no usable stored output/i);
     assert.equal(calls, 0);
-    assert.match(report.summary, /no research findings/i);
-    assert.deepEqual(report.findings, []);
-    assert.equal(report.missingInformation.length, 2);
 });
 
 test("accepts incomplete stored step fields without producing invalid conversation messages", async () => {
-    let messages;
-    const createReport = createTaskReportService({
-        summarize: async value => {
-            messages = value;
-            return { answer: JSON.stringify({ summary: "Limited evidence.", findings: [] }) };
-        }
-    });
-    const report = await createReport({ description: "" }, [
+    const createReport = createTaskReportService({ summarize: async () => { throw new Error("must not summarize empty output"); } });
+    await assert.rejects(createReport({ description: "" }, [
         { stepNumber: 1, status: "completed", output: {} }
-    ]);
+    ]), /no usable stored output/i);
+    const messages = buildEvidenceMessages({ description: "" }, [{ stepNumber: 1, output: { finding: "stored" } }], []);
     assert.doesNotThrow(() => validateAgentMessages(messages));
-    assert.deepEqual(report.stepResults, [{ stepNumber: 1, title: undefined, toolName: undefined, output: {} }]);
 });
 
 test("treats a downstream invalid conversation prompt as permanent and logs no evidence content", async () => {
