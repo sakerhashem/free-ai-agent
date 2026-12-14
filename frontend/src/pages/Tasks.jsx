@@ -1,0 +1,345 @@
+import { useCallback, useEffect, useState } from "react";
+import { createTask, getTask, getTasks } from "../services/taskService";
+
+const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
+
+function displayStatus(status = "unknown") {
+    return status.replaceAll("_", " ");
+}
+
+function formatDate(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+}
+
+function formatJson(value) {
+    if (value == null) return "";
+    if (typeof value === "string") return value;
+    return JSON.stringify(value, null, 2);
+}
+
+function StatusBadge({ status }) {
+    return <span className={`task-status task-status-${status || "unknown"}`}>{displayStatus(status)}</span>;
+}
+
+function Tasks() {
+    const [tasks, setTasks] = useState([]);
+    const [selectedId, setSelectedId] = useState("");
+    const [selectedTask, setSelectedTask] = useState(null);
+    const [title, setTitle] = useState("");
+    const [description, setDescription] = useState("");
+    const [priority, setPriority] = useState("0");
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+    const [formError, setFormError] = useState("");
+
+    const refreshTasks = useCallback(async ({ showLoading = false } = {}) => {
+        if (showLoading) setLoading(true);
+        try {
+            const latestTasks = await getTasks();
+            setTasks(latestTasks);
+            setError("");
+            setSelectedId(currentId => {
+                if (currentId && latestTasks.some(task => task.id === currentId)) return currentId;
+                return latestTasks[0]?.id || "";
+            });
+        } catch (fetchError) {
+            setError(fetchError.message);
+        } finally {
+            if (showLoading) setLoading(false);
+        }
+    }, []);
+
+    const refreshSelectedTask = useCallback(async id => {
+        if (!id) return;
+        try {
+            const latestTask = await getTask(id);
+            setSelectedTask(latestTask);
+            setTasks(current => current.map(task => task.id === id ? { ...task, ...latestTask } : task));
+            setError("");
+        } catch (fetchError) {
+            setError(fetchError.message);
+        }
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        getTasks()
+            .then(latestTasks => {
+                if (!active) return;
+                setTasks(latestTasks);
+                setError("");
+                setSelectedId(currentId => {
+                    if (currentId && latestTasks.some(task => task.id === currentId)) return currentId;
+                    return latestTasks[0]?.id || "";
+                });
+            })
+            .catch(fetchError => {
+                if (active) setError(fetchError.message);
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => { active = false; };
+    }, []);
+
+    useEffect(() => {
+        if (!selectedId) return undefined;
+
+        let active = true;
+        const loadSelectedTask = async () => {
+            try {
+                const latestTask = await getTask(selectedId);
+                if (!active) return;
+                setSelectedTask(latestTask);
+                setTasks(current => current.map(task => task.id === selectedId ? { ...task, ...latestTask } : task));
+                setError("");
+            } catch (fetchError) {
+                if (active) setError(fetchError.message);
+            }
+        };
+
+        loadSelectedTask();
+        const timer = window.setInterval(loadSelectedTask, 10000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
+    }, [selectedId]);
+
+    async function handleRefresh() {
+        setRefreshing(true);
+        await Promise.all([refreshTasks(), refreshSelectedTask(selectedId)]);
+        setRefreshing(false);
+    }
+
+    async function handleSubmit(event) {
+        event.preventDefault();
+        setFormError("");
+        setError("");
+        setSaving(true);
+
+        try {
+            const task = await createTask({
+                title: title.trim(),
+                description: description.trim(),
+                priority: Number(priority)
+            });
+            setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
+            setSelectedId(task.id);
+            setSelectedTask(task);
+            setTitle("");
+            setDescription("");
+            setPriority("0");
+        } catch (createError) {
+            setFormError(createError.message);
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    const displayedTask = selectedTask?.id === selectedId ? selectedTask : null;
+    const steps = [...(displayedTask?.steps || [])].sort((a, b) => a.stepNumber - b.stepNumber);
+    const progress = Math.min(100, Math.max(0, Number(displayedTask?.progress) || 0));
+
+    return (
+        <main className="tasks-page">
+            <header className="tasks-header">
+                <div>
+                    <p className="tasks-eyebrow">AUTONOMOUS TASK ENGINE</p>
+                    <h1>Tasks</h1>
+                    <p>Create a task and follow its plan and progress.</p>
+                </div>
+                <button className="refresh-button" type="button" onClick={handleRefresh} disabled={refreshing}>
+                    {refreshing ? "Refreshing…" : "Refresh tasks"}
+                </button>
+            </header>
+
+            {error && <p className="error-message" role="alert">{error}</p>}
+
+            <div className="tasks-layout">
+                <section className="tasks-main-column" aria-label="Task list and details">
+                    <section className="tasks-panel">
+                        <div className="tasks-panel-heading">
+                            <div>
+                                <h2>Your tasks</h2>
+                                <p>{tasks.length} {tasks.length === 1 ? "task" : "tasks"}</p>
+                            </div>
+                            <button
+                                className="tasks-text-button"
+                                type="button"
+                                onClick={() => refreshTasks()}
+                                disabled={refreshing}
+                            >
+                                Reload list
+                            </button>
+                        </div>
+
+                        {loading ? <p className="tasks-empty">Loading tasks…</p> : tasks.length === 0 ? (
+                            <p className="tasks-empty">No tasks yet. Create one to get started.</p>
+                        ) : (
+                            <div className="task-list">
+                                {tasks.map(task => (
+                                    <button
+                                        className={`task-list-item${selectedId === task.id ? " selected" : ""}`}
+                                        key={task.id}
+                                        type="button"
+                                        onClick={() => setSelectedId(task.id)}
+                                        aria-pressed={selectedId === task.id}
+                                    >
+                                        <span className="task-list-title">{task.title}</span>
+                                        <StatusBadge status={task.status} />
+                                        <span className="task-list-meta">
+                                            Priority {task.priority ?? 0} · Updated {formatDate(task.updatedAt || task.createdAt)}
+                                        </span>
+                                        {ACTIVE_STATUSES.has(task.status) && Number(task.progress) > 0 && (
+                                            <span className="task-list-progress" aria-label={`${task.progress}% complete`}>
+                                                <span style={{ width: `${Math.min(100, task.progress)}%` }} />
+                                            </span>
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+
+                    <section className="tasks-panel task-details-panel">
+                        <div className="tasks-panel-heading">
+                            <div>
+                                <h2>Task details</h2>
+                                <p>{displayedTask ? "Progress refreshes automatically every 10 seconds." : "Select a task to view its details."}</p>
+                            </div>
+                            {displayedTask && (
+                                <button
+                                    className="tasks-text-button"
+                                    type="button"
+                                    onClick={() => refreshSelectedTask(displayedTask.id)}
+                                >
+                                    Refresh details
+                                </button>
+                            )}
+                        </div>
+
+                        {!displayedTask ? <p className="tasks-empty">No task selected.</p> : (
+                            <>
+                                <div className="task-detail-heading">
+                                    <div>
+                                        <h3>{displayedTask.title}</h3>
+                                        <StatusBadge status={displayedTask.status} />
+                                    </div>
+                                    <span className="task-progress-label">{progress}% complete</span>
+                                </div>
+                                <div className="task-progress-track" role="progressbar" aria-label="Task progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
+                                    <span style={{ width: `${progress}%` }} />
+                                </div>
+                                <p className="task-description">{displayedTask.description}</p>
+                                <div className="task-metadata">
+                                    <span>Priority <strong>{displayedTask.priority ?? 0}</strong></span>
+                                    <span>Attempts <strong>{displayedTask.attempts ?? 0}/{displayedTask.maxAttempts ?? 3}</strong></span>
+                                    <span>Created <strong>{formatDate(displayedTask.createdAt)}</strong></span>
+                                    <span>Updated <strong>{formatDate(displayedTask.updatedAt)}</strong></span>
+                                </div>
+
+                                {displayedTask.error && (
+                                    <div className="task-error-block">
+                                        <h4>Task error</h4>
+                                        <p>{displayedTask.error}</p>
+                                    </div>
+                                )}
+
+                                {displayedTask.result != null && (
+                                    <div className="task-output-block">
+                                        <h4>Task result</h4>
+                                        <pre>{formatJson(displayedTask.result)}</pre>
+                                    </div>
+                                )}
+
+                                <div className="task-steps-heading">
+                                    <h4>Plan steps</h4>
+                                    <span>{steps.length} {steps.length === 1 ? "step" : "steps"}</span>
+                                </div>
+                                {steps.length === 0 ? <p className="tasks-empty">The worker has not created a plan yet.</p> : (
+                                    <ol className="task-steps-list">
+                                        {steps.map(step => (
+                                            <li className="task-step" key={step.id}>
+                                                <div className="task-step-heading">
+                                                    <span className="task-step-number">{step.stepNumber}</span>
+                                                    <div className="task-step-title">
+                                                        <h5>{step.title}</h5>
+                                                        <span>{step.toolName || "No tool"}</span>
+                                                    </div>
+                                                    <StatusBadge status={step.status} />
+                                                </div>
+                                                <p className="task-step-description">{step.description}</p>
+                                                <p className="task-step-attempts">Attempts {step.attempts ?? 0}/{step.maxAttempts ?? 3}</p>
+                                                {step.error && <p className="task-error-inline">{step.error}</p>}
+                                                {step.output != null && (
+                                                    <div className="task-output-block">
+                                                        <h4>Step result</h4>
+                                                        <pre>{formatJson(step.output)}</pre>
+                                                    </div>
+                                                )}
+                                            </li>
+                                        ))}
+                                    </ol>
+                                )}
+                            </>
+                        )}
+                    </section>
+                </section>
+
+                <aside className="tasks-panel create-task-panel">
+                    <div className="tasks-panel-heading">
+                        <div>
+                            <h2>Create a task</h2>
+                            <p>When enabled, the background worker handles planning and execution.</p>
+                        </div>
+                    </div>
+                    <form className="task-form" onSubmit={handleSubmit}>
+                        <label htmlFor="task-title">Title</label>
+                        <input
+                            id="task-title"
+                            name="title"
+                            maxLength="160"
+                            required
+                            value={title}
+                            onChange={event => setTitle(event.target.value)}
+                            placeholder="What should the agent research?"
+                        />
+
+                        <label htmlFor="task-description">Description</label>
+                        <textarea
+                            id="task-description"
+                            name="description"
+                            maxLength="10000"
+                            minLength="1"
+                            required
+                            rows="6"
+                            value={description}
+                            onChange={event => setDescription(event.target.value)}
+                            placeholder="Describe the task and the outcome you need."
+                        />
+
+                        <label htmlFor="task-priority">Priority</label>
+                        <select id="task-priority" name="priority" value={priority} onChange={event => setPriority(event.target.value)}>
+                            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(value => (
+                                <option key={value} value={value}>{value}{value === 10 ? " · Highest" : value === 0 ? " · Normal" : ""}</option>
+                            ))}
+                        </select>
+
+                        {formError && <p className="error-message" role="alert">{formError}</p>}
+                        <button className="task-submit-button" type="submit" disabled={saving}>
+                            {saving ? "Creating…" : "Create task"}
+                        </button>
+                        <p className="task-form-note">Creating a task does not manually trigger execution or approve protected actions.</p>
+                    </form>
+                </aside>
+            </div>
+        </main>
+    );
+}
+
+export default Tasks;
