@@ -134,7 +134,19 @@ function createTaskReportService({ summarize = askAgent, loggerInstance = logger
             }
             throw error;
         }
-        const content = parseReport(response?.answer);
+        let content;
+        try {
+            content = parseReport(response?.answer);
+        } catch (error) {
+            error.errorCategory = "permanent";
+            error.service = "task_report_output";
+            loggerInstance.error("Final report output validation failed", {
+                taskId: task.id,
+                service: error.service,
+                error
+            });
+            throw error;
+        }
         for (const stepNumber of missingSteps) {
             const note = `Step ${stepNumber} has no stored output; its result is unavailable.`;
             if (!content.missingInformation.includes(note)) content.missingInformation.push(note);

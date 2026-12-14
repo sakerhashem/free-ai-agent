@@ -619,11 +619,13 @@ function createTaskExecutionService({
             return { kind: task?.status === "cancelled" ? "cancelled" : "in_progress", task };
         }
 
+        let executionStage = "task_reload";
         try {
             task = await readTask(taskId);
 
             // Validate every remaining step before the first tool call. A corrupt or
             // legacy plan must not partially execute before its invalid step is found.
+            executionStage = "step_preflight";
             for (const step of task.steps) {
                 if (step.status === "completed") continue;
                 try {
@@ -633,6 +635,7 @@ function createTaskExecutionService({
                 }
             }
 
+            executionStage = "step_execution";
             for (const plannedStep of task.steps) {
                 const latestTask = await readTask(taskId);
                 if (!latestTask || latestTask.status === "cancelled") {
@@ -739,11 +742,16 @@ function createTaskExecutionService({
 
             // Step outputs are already durable. Only finalize after the report is generated;
             // on a retry, reuse a report that may have been stored before an interrupted finalize.
+            executionStage = "report_generation";
             const report = isValidFinalReport(finalTask.result, finalTask.steps)
                 ? finalTask.result
                 : await createReport(finalTask, finalTask.steps);
+            executionStage = "report_validation";
             if (!isValidFinalReport(report, finalTask.steps)) {
-                throw new Error("Final report is incomplete; task cannot be completed.");
+                const error = new Error("Final report is incomplete; task cannot be completed.");
+                error.errorCategory = "permanent";
+                error.service = "task_report_output";
+                throw error;
             }
             const completedPlan = finalTask.plan && Array.isArray(finalTask.plan.steps)
                 ? {
@@ -758,6 +766,7 @@ function createTaskExecutionService({
                     })
                 }
                 : finalTask.plan;
+            executionStage = "result_persistence";
             const finalized = await prismaClient.agentTask.updateMany({
                 where: { id: taskId, status: "running", workerId, leaseExpiresAt: { gt: now() } },
                 data: {
@@ -800,7 +809,14 @@ function createTaskExecutionService({
                     error: persistenceError
                 });
             }
-            loggerInstance.error("Task execution failed", { taskId, error });
+            loggerInstance.error("Task execution failed", {
+                taskId,
+                stage: executionStage,
+                completedStepCount: Array.isArray(task?.steps)
+                    ? task.steps.filter(step => step.status === "completed").length
+                    : 0,
+                error
+            });
             throw error;
         }
     }

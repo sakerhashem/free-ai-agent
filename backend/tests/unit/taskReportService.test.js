@@ -58,6 +58,20 @@ test("rejects missing outputs before report generation", async () => {
     assert.throws(() => parseReport(JSON.stringify({ summary: "ok", findings: "not a list" })), /findings/);
 });
 
+test("classifies invalid generated report output as permanent without logging report contents", async () => {
+    const logs = [];
+    const createReport = createTaskReportService({
+        summarize: async () => ({ answer: "not-json private model output" }),
+        loggerInstance: { error: (...args) => logs.push(args) }
+    });
+    await assert.rejects(createReport({ id: "task-report-invalid", ...task }, [
+        { stepNumber: 1, status: "completed", output: { finding: "stored evidence" } }
+    ]), error => error.errorCategory === "permanent" && error.service === "task_report_output");
+    assert.equal(logs.length, 1);
+    assert.equal(JSON.stringify(logs).includes("private model output"), false);
+    assert.equal(JSON.stringify(logs).includes("stored evidence"), false);
+});
+
 test("propagates provider failures so the execution retry path can resume", async () => {
     const providerError = Object.assign(new Error("rate limited"), { status: 429, errorCategory: "rate_limited" });
     const createReport = createTaskReportService({ summarize: async () => { throw providerError; } });

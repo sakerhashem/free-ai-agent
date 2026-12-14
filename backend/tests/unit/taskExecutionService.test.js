@@ -624,6 +624,55 @@ test("retries report processing without repeating completed step actions", async
     assert.equal(db.state.steps[0].attempts, 1);
 });
 
+test("finalizes a 20-step task and retries a report failure without re-executing completed steps", async () => {
+    const steps = Array.from({ length: 20 }, (_, index) => makeStep(index + 1, {
+        status: "completed",
+        attempts: 1,
+        output: { analyzed: `Persisted research result ${index + 1}` },
+        completedAt: new Date()
+    }));
+    const db = fakePrisma({ steps, task: { status: "execution_failed", attempts: 1 } });
+    const executionLogs = [];
+    let toolCalls = 0;
+    let reportCalls = 0;
+    const service = makeService(db, {
+        analyze_text: { ...textTool, execute: input => { toolCalls += 1; return { analyzed: input.text }; } }
+    }, {
+        loggerInstance: {
+            ...silentLogger,
+            error: (message, metadata) => executionLogs.push({ message, metadata })
+        },
+        createReport: async (_task, storedSteps) => {
+            reportCalls += 1;
+            if (reportCalls === 1) throw new Error("temporary report provider failure");
+            return {
+                format: "task-final-report-v1",
+                summary: "Report from all stored findings.",
+                findings: [],
+                comparisons: [],
+                conclusions: [],
+                missingInformation: [],
+                stepResults: storedSteps.map(step => ({ stepNumber: step.stepNumber, output: step.output }))
+            };
+        }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /temporary report provider failure/);
+    assert.equal(db.state.steps.filter(step => step.status === "completed").length, 20);
+    assert.equal(toolCalls, 0);
+    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(executionLogs[0].metadata.stage, "report_generation");
+    assert.equal(executionLogs[0].metadata.completedStepCount, 20);
+
+    const resumed = await service.executeTask("task-1");
+    assert.equal(resumed.kind, "completed");
+    assert.equal(db.state.task.result.stepResults.length, 20);
+    assert.equal(db.state.task.attempts, 3);
+    assert.equal(toolCalls, 0);
+    assert.equal(reportCalls, 2);
+    assert.ok(db.state.steps.every(step => step.attempts === 1));
+});
+
 test("reuses an already persisted final report on an execution retry", async () => {
     const persistedReport = {
         format: "task-final-report-v1",
@@ -656,7 +705,7 @@ test("does not mark a task complete when report processing returns an incomplete
     });
 
     await assert.rejects(service.executeTask("task-1"), /Final report is incomplete/);
-    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.status, "failed");
     assert.equal(db.state.task.result, undefined);
     assert.equal(db.state.steps[0].status, "completed");
     assert.deepEqual(db.state.steps[0].output, { analyzed: "Renewable energy Belgium" });

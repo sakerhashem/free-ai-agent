@@ -203,7 +203,10 @@ function createTaskWorker({
             const where = { id: scopedTaskId, status: task.status, workerId: null };
 
             if (task.attempts >= maxAttempts) {
-                const message = `Maximum task attempts (${maxAttempts}) reached.`;
+                const lastError = typeof task.error === "string" && task.error.trim()
+                    ? task.error.trim().slice(0, 1000)
+                    : null;
+                const message = `Maximum task attempts (${maxAttempts}) reached.${lastError ? ` Last failure: ${lastError}` : ""}`;
                 const update = await prismaClient.agentTask.updateMany({
                     where,
                     data: {
@@ -224,7 +227,14 @@ function createTaskWorker({
                             data: { status: "failed", error: message, completedAt: now() }
                         });
                     }
-                    taskLog("error", "Task attempts exhausted", taskId, { status: "failed" });
+                    taskLog("error", "Task attempts exhausted", taskId, {
+                        status: "failed",
+                        attempts: task.attempts,
+                        maxAttempts,
+                        service: error?.service || null,
+                        errorCategory: error?.errorCategory || "transient",
+                        lastError
+                    });
                 }
                 return;
             }
@@ -319,6 +329,10 @@ function createTaskWorker({
                 const executionBudgetStarts = task.status === "planned" ||
                     (task.status === "awaiting_approval" && !task.startedAt);
                 if (task.attempts >= maxAttempts && !executionBudgetStarts) {
+                    const lastError = typeof task.error === "string" && task.error.trim()
+                        ? task.error.trim().slice(0, 1000)
+                        : null;
+                    const exhaustedMessage = `Maximum task attempts (${maxAttempts}) reached.${lastError ? ` Last failure: ${lastError}` : ""}`;
                     const exhausted = await prismaClient.agentTask.updateMany({
                         where: {
                             ...(taskIdFilter ? { id: taskIdFilter } : { id: task.id }),
@@ -327,7 +341,7 @@ function createTaskWorker({
                         },
                         data: {
                             status: "failed",
-                            error: `Maximum task attempts (${maxAttempts}) reached.`,
+                            error: exhaustedMessage,
                             failedAt: now(),
                             workerId: null,
                             leaseExpiresAt: null
@@ -338,13 +352,18 @@ function createTaskWorker({
                             where: { taskId: task.id, status: "retrying" },
                             data: {
                                 status: "failed",
-                                error: `Maximum task attempts (${maxAttempts}) reached.`,
+                                error: exhaustedMessage,
                                 completedAt: now()
                             }
                         });
                     }
                     if (exhausted.count === 1) {
-                        taskLog("error", "Task attempts exhausted", task.id, { status: "failed" });
+                        taskLog("error", "Task attempts exhausted", task.id, {
+                            status: "failed",
+                            attempts: task.attempts,
+                            maxAttempts,
+                            lastError
+                        });
                     }
                     continue;
                 }

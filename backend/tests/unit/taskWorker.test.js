@@ -314,6 +314,34 @@ test("does not exhaust a planned task before its separate execution retry budget
     await worker.stop();
 });
 
+test("preserves the finalization failure when the task retry budget is exhausted", async () => {
+    const target = makeTask("failed-finalization", {
+        status: "execution_failed",
+        attempts: 3,
+        maxAttempts: 3,
+        error: "Final report response was not valid JSON."
+    });
+    const db = makeDatabase([target]);
+    const logs = [];
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-report-exhaustion",
+        config: workerConfig(),
+        loggerInstance: {
+            info() {}, warn() {}, debug() {},
+            error: (message, metadata) => logs.push({ message, metadata })
+        }
+    });
+
+    assert.equal(await worker.pollOnce(), 0);
+    assert.equal(db.tasks.get(target.id).status, "failed");
+    assert.match(db.tasks.get(target.id).error, /Maximum task attempts \(3\) reached/);
+    assert.match(db.tasks.get(target.id).error, /Final report response was not valid JSON/);
+    const exhaustionLog = logs.find(entry => entry.message === "Task attempts exhausted");
+    assert.match(exhaustionLog.metadata.lastError, /Final report response was not valid JSON/);
+    await worker.stop();
+});
+
 test("worker without a task filter keeps processing globally ordered candidates", async () => {
     const db = makeDatabase([
         makeTask("global-queued", { status: "queued", priority: 8 }),
