@@ -36,3 +36,39 @@ export async function createTask({ title, description, priority }) {
     const data = await readResponse(response, "Failed to create task.");
     return data.task;
 }
+
+export async function retryTask(id) {
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/retry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+    });
+    const data = await readResponse(response, "Failed to retry task.");
+    return data.task;
+}
+
+export async function updateTask(id, { title, description, priority }) {
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, description, priority })
+    });
+    const data = await readResponse(response, "Failed to update task.");
+    return data.task;
+}
+
+export async function deleteTask(id) {
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
+        method: "DELETE"
+    });
+    const data = await readResponse(response, "Failed to delete task.");
+    return data.task;
+}
+
+export async function cancelTask(id) {
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/cancel`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" }
+    });
+    const data = await readResponse(response, "Failed to cancel task.");
+    return data.task;
+}

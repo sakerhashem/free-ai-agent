@@ -1,6 +1,6 @@
 
 const prisma = require("../database/prismaClient");
-const { getCompletedTaskIntegrityError } = require("./taskResultValidation");
+const { getCompletedTaskIntegrityError, hasUsableStepOutput } = require("./taskResultValidation");
 const { logger } = require("./logger");
 
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
@@ -144,11 +144,227 @@ async function cancelAgentTask(id) {
     });
 }
 
+async function retryAgentTask(id) {
+    return prismaClient.$transaction(async transaction => {
+        const task = await transaction.agentTask.findUnique({
+            where: { id },
+            include: { steps: true }
+        });
+
+        if (!task) {
+            return { kind: "not_found" };
+        }
+
+        // A task with active worker ownership (valid lease) cannot be retried,
+        // regardless of its status. A worker may hold a lease on a task whose
+        // status is already execution_failed while still finishing a step.
+        const hasActiveLease = task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > now();
+        if (hasActiveLease) {
+            return {
+                kind: "in_progress",
+                task: annotateTaskIntegrity(task, loggerInstance)
+            };
+        }
+
+        const retryableStatuses = ["failed", "execution_failed"];
+        if (!retryableStatuses.includes(task.status)) {
+            return {
+                kind: "not_retryable",
+                task: annotateTaskIntegrity(task, loggerInstance)
+            };
+        }
+
+        const allStepsCompleted = task.steps.length > 0 &&
+            task.steps.every(step => step.status === "completed");
+        const allOutputsValid = allStepsCompleted &&
+            task.steps.every(step => hasUsableStepOutput(step.output, step.toolName));
+
+        const updatedTask = await transaction.agentTask.update({
+            where: { id },
+            data: {
+                status: "planned",
+                attempts: 0,
+                error: null,
+                workerId: null,
+                leaseExpiresAt: null,
+                nextRunAt: now(),
+                result: allOutputsValid ? task.result : null,
+                startedAt: null,
+                completedAt: null,
+                failedAt: null
+            }
+        });
+
+        await transaction.agentTaskStep.updateMany({
+            where: {
+                taskId: id,
+                status: { not: "completed" }
+            },
+            data: {
+                status: "pending",
+                attempts: 0,
+                error: null,
+                output: null,
+                startedAt: null,
+                completedAt: null
+            }
+        });
+
+        return {
+            kind: "retried",
+            task: await transaction.agentTask.findUnique({
+                where: { id },
+                include: { steps: { orderBy: { stepNumber: "asc" } } }
+            })
+        };
+    });
+}
+
+async function updateAgentTask(id, { title, description, priority } = {}) {
+    return prismaClient.$transaction(async transaction => {
+        const task = await transaction.agentTask.findUnique({
+            where: { id },
+            include: { steps: true }
+        });
+
+        if (!task) {
+            return { kind: "not_found" };
+        }
+
+        // A task with active worker ownership (valid lease) cannot be edited,
+        // regardless of its status. A planner or worker may hold a lease on a
+        // task whose status is not running.
+        const hasActiveLease = task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > now();
+        if (hasActiveLease) {
+            return {
+                kind: "in_progress",
+                task: annotateTaskIntegrity(task, loggerInstance)
+            };
+        }
+
+        if (TERMINAL_STATUSES.includes(task.status)) {
+            return {
+                kind: "already_finished",
+                task: annotateTaskIntegrity(task, loggerInstance)
+            };
+        }
+
+        const cleanTitle = typeof title === "string" && title.trim()
+            ? title.trim()
+            : task.title;
+        if (cleanTitle.length > 160) {
+            throw new TypeError("Task title cannot exceed 160 characters.");
+        }
+
+        let cleanDescription = task.description;
+        let descriptionChanged = false;
+        if (typeof description === "string" && description.trim()) {
+            cleanDescription = description.trim();
+            if (cleanDescription.length > 10000) {
+                throw new TypeError("Task description cannot exceed 10000 characters.");
+            }
+            descriptionChanged = cleanDescription !== task.description;
+        }
+
+        let cleanPriority = task.priority;
+        if (priority !== undefined && priority !== null && priority !== "") {
+            const parsed = Number(priority);
+            if (!Number.isInteger(parsed) || parsed < 0 || parsed > 10) {
+                throw new TypeError("Priority must be an integer between 0 and 10.");
+            }
+            cleanPriority = parsed;
+        }
+
+        const updateData = {
+            title: cleanTitle,
+            priority: cleanPriority,
+            workerId: null,
+            leaseExpiresAt: null
+        };
+
+        if (descriptionChanged) {
+            updateData.description = cleanDescription;
+            updateData.status = "queued";
+            updateData.plan = null;
+            updateData.attempts = 0;
+            updateData.startedAt = null;
+            updateData.error = null;
+            await transaction.agentTaskStep.deleteMany({ where: { taskId: id } });
+        }
+
+        const updatedTask = await transaction.agentTask.update({
+            where: { id },
+            data: updateData,
+            include: { steps: { orderBy: { stepNumber: "asc" } } }
+        });
+
+        return {
+            kind: "updated",
+            task: annotateTaskIntegrity(updatedTask, loggerInstance)
+        };
+    });
+}
+
+async function deleteAgentTask(id) {
+    return prismaClient.$transaction(async transaction => {
+        const task = await transaction.agentTask.findUnique({
+            where: { id },
+            include: { steps: true }
+        });
+
+        if (!task) {
+            return { kind: "not_found" };
+        }
+
+        // Prevent deletion while a worker holds active ownership (valid lease),
+        // regardless of the task status. A worker may hold a lease on a task
+        // whose status is already execution_failed while still finishing a step.
+        const hasActiveLease = task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > now();
+        const hasActiveStep = (task.steps || []).some(step =>
+            ["running", "retrying"].includes(step.status)
+        );
+        if (hasActiveLease || hasActiveStep) {
+            return {
+                kind: "in_progress",
+                task
+            };
+        }
+
+        if (!TERMINAL_STATUSES.includes(task.status)) {
+            await transaction.agentTask.update({
+                where: { id },
+                data: {
+                    status: "cancelled",
+                    completedAt: now(),
+                    workerId: null,
+                    leaseExpiresAt: null
+                }
+            });
+            await transaction.agentTaskStep.updateMany({
+                where: {
+                    taskId: id,
+                    status: { in: ["pending", "running", "retrying", "awaiting_approval"] }
+                },
+                data: { status: "cancelled" }
+            });
+        }
+
+        await transaction.agentTask.delete({
+            where: { id }
+        });
+
+        return { kind: "deleted", task };
+    });
+}
+
 return {
     createAgentTask,
     getAgentTasks,
     getAgentTask,
-    cancelAgentTask
+    cancelAgentTask,
+    retryAgentTask,
+    updateAgentTask,
+    deleteAgentTask
 };
 }
 

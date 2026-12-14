@@ -1615,3 +1615,247 @@
         margin-left: 36px;
     }
 }
+
+/* ==============================
+   Task Actions
+============================== */
+
+.task-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.task-action-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease, opacity 0.2s ease, transform 0.1s ease;
+    min-height: 40px;
+    min-width: 90px;
+}
+
+.task-action-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.task-action-button:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.task-action-retry {
+    background: #f59e0b;
+    color: #ffffff;
+}
+
+.task-action-retry:hover:not(:disabled) {
+    background: #d97706;
+}
+
+.task-action-edit {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+.task-action-edit:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.task-action-cancel {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.task-action-cancel:hover:not(:disabled) {
+    background: #b91c1c;
+}
+
+.task-action-delete {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.task-action-delete:hover:not(:disabled) {
+    background: #b91c1c;
+}
+
+/* ==============================
+   Task Dialogs
+============================== */
+
+.task-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    animation: fadeIn 0.15s ease;
+}
+
+.task-dialog {
+    width: min(480px, 92vw);
+    max-height: 90vh;
+    overflow: auto;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
+    animation: slideUp 0.2s ease;
+}
+
+.task-dialog-confirm {
+    width: min(440px, 90vw);
+}
+
+.task-dialog-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 20px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.task-dialog-heading h3 {
+    margin: 0;
+    color: #172033;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.task-dialog-close {
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: #64748b;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.task-dialog-close:hover {
+    background: #e2e8f0;
+    color: #172033;
+}
+
+.task-dialog > .task-dialog-heading + div,
+.task-dialog form {
+    padding: 20px;
+}
+
+.task-dialog p {
+    margin: 0 0 20px;
+    color: #475569;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.task-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 8px;
+}
+
+.task-dialog-cancel,
+.task-dialog-save,
+.task-dialog-confirm {
+    padding: 9px 18px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 40px;
+    min-width: 90px;
+    transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.task-dialog-cancel:disabled,
+.task-dialog-save:disabled,
+.task-dialog-confirm:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.task-dialog-cancel {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+.task-dialog-cancel:hover:not(:disabled) {
+    background: #e2e8f0;
+}
+
+.task-dialog-save {
+    background: #2563eb;
+    color: #ffffff;
+}
+
+.task-dialog-save:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.task-dialog-confirm {
+    background: #dc2626;
+    color: #ffffff;
+}
+
+.task-dialog-confirm:hover:not(:disabled) {
+    background: #b91c1c;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes slideUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 600px) {
+    .task-dialog {
+        width: 92vw;
+        margin: 16px;
+        max-height: calc(100vh - 32px);
+    }
+
+    .task-dialog-actions {
+        flex-direction: column-reverse;
+    }
+
+    .task-dialog-cancel,
+    .task-dialog-save,
+    .task-dialog-confirm {
+        width: 100%;
+    }
+
+    .task-actions {
+        flex-direction: column;
+    }
+
+    .task-action-button {
+        width: 100%;
+        justify-content: center;
+    }
+}

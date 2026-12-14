@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks } from "../services/taskService";
+import { createTask, getTask, getTasks, retryTask, updateTask, deleteTask, cancelTask } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
@@ -59,6 +59,14 @@ function Tasks() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [formError, setFormError] = useState("");
+    const [editOpen, setEditOpen] = useState(false);
+    const [cancelOpen, setCancelOpen] = useState(false);
+    const [deleteOpen, setDeleteOpen] = useState(false);
+    const [editTitle, setEditTitle] = useState("");
+    const [editDescription, setEditDescription] = useState("");
+    const [editPriority, setEditPriority] = useState("0");
+    const [actionLoading, setActionLoading] = useState(false);
+    const [actionError, setActionError] = useState("");
 
     const refreshTasks = useCallback(async ({ showLoading = false } = {}) => {
         if (showLoading) setLoading(true);
@@ -163,6 +171,87 @@ function Tasks() {
         } finally {
             setSaving(false);
         }
+    }
+
+    async function handleRetry() {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const updated = await retryTask(displayedTask.id);
+            setSelectedTask(updated);
+            setTasks(current => current.map(task => task.id === updated.id ? updated : task));
+            await refreshSelectedTask(updated.id);
+        } catch (retryError) {
+            setActionError(retryError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    async function handleUpdate() {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const updated = await updateTask(displayedTask.id, {
+                title: editTitle.trim(),
+                description: editDescription.trim(),
+                priority: Number(editPriority)
+            });
+            setSelectedTask(updated);
+            setTasks(current => current.map(task => task.id === updated.id ? updated : task));
+            setEditOpen(false);
+            setEditTitle("");
+            setEditDescription("");
+            setEditPriority("0");
+            await refreshSelectedTask(updated.id);
+        } catch (updateError) {
+            setActionError(updateError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    async function handleCancel() {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const updated = await cancelTask(displayedTask.id);
+            setSelectedTask(updated);
+            setTasks(current => current.map(task => task.id === updated.id ? updated : task));
+            setCancelOpen(false);
+            await refreshSelectedTask(updated.id);
+        } catch (cancelError) {
+            setActionError(cancelError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    async function handleDelete() {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            await deleteTask(displayedTask.id);
+            setTasks(current => current.filter(task => task.id !== displayedTask.id));
+            setSelectedId("");
+            setSelectedTask(null);
+            setDeleteOpen(false);
+        } catch (deleteError) {
+            setActionError(deleteError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    function openEdit(task) {
+        setEditTitle(task.title);
+        setEditDescription(task.description);
+        setEditPriority(String(task.priority ?? 0));
+        setEditOpen(true);
     }
 
     const displayedTask = selectedTask?.id === selectedId ? selectedTask : null;
@@ -284,6 +373,59 @@ function Tasks() {
                                     <span>Updated <strong>{formatDate(displayedTask.updatedAt)}</strong></span>
                                 </div>
 
+                                <div className="task-actions">
+                                    {(!displayedTask.integrity || displayedTask.integrity.valid !== false) && (
+                                        <>
+                                            {["failed", "execution_failed"].includes(displayedTask.status) && (
+                                                <button
+                                                    className="task-action-button task-action-retry"
+                                                    type="button"
+                                                    onClick={handleRetry}
+                                                    disabled={actionLoading}
+                                                >
+                                                    {actionLoading ? "Herstarten…" : "Opnieuw proberen"}
+                                                </button>
+                                            )}
+                                            {(!["running", "execution_failed", "completed", "failed", "cancelled"].includes(displayedTask.status) || !displayedTask.leaseExpiresAt || new Date(displayedTask.leaseExpiresAt) <= new Date()) && (
+                                                <button
+                                                    className="task-action-button task-action-edit"
+                                                    type="button"
+                                                    onClick={() => openEdit(displayedTask)}
+                                                    disabled={actionLoading || displayedTask.status === "running"}
+                                                >
+                                                    Bewerken
+                                                </button>
+                                            )}
+                                            {ACTIVE_STATUSES.includes(displayedTask.status) && (
+                                                <button
+                                                    className="task-action-button task-action-cancel"
+                                                    type="button"
+                                                    onClick={() => { setCancelOpen(true); }}
+                                                    disabled={actionLoading}
+                                                >
+                                                    Annuleren
+                                                </button>
+                                            )}
+                                            {!(
+                                                displayedTask.status === "running" &&
+                                                displayedTask.leaseExpiresAt &&
+                                                new Date(displayedTask.leaseExpiresAt) > new Date()
+                                            ) && (
+                                                <button
+                                                    className="task-action-button task-action-delete"
+                                                    type="button"
+                                                    onClick={() => { setDeleteOpen(true); }}
+                                                    disabled={actionLoading}
+                                                >
+                                                    Verwijderen
+                                                </button>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+
+                                {actionError && <p className="error-message" role="alert">{actionError}</p>}
+
                                 {displayedTask.error && (
                                     <div className="task-error-block">
                                         <h4>Task error</h4>
@@ -400,6 +542,92 @@ function Tasks() {
                     </form>
                 </aside>
             </div>
+        {editOpen && (
+            <div className="task-dialog-overlay" role="dialog" aria-modal="true" aria-label="Bewerk taak">
+                <div className="task-dialog">
+                    <div className="task-dialog-heading">
+                        <h3>Taak bewerken</h3>
+                        <button className="task-dialog-close" type="button" onClick={() => setEditOpen(false)}>×</button>
+                    </div>
+                    <form className="task-edit-form" onSubmit={event => { event.preventDefault(); handleUpdate(); }}>
+                        <label htmlFor="edit-title">Titel</label>
+                        <input
+                            id="edit-title"
+                            maxLength="160"
+                            required
+                            value={editTitle}
+                            onChange={event => setEditTitle(event.target.value)}
+                            placeholder="Titel van de taak"
+                        />
+
+                        <label htmlFor="edit-description">Beschrijving</label>
+                        <textarea
+                            id="edit-description"
+                            maxLength="10000"
+                            minLength="1"
+                            required
+                            rows="6"
+                            value={editDescription}
+                            onChange={event => setEditDescription(event.target.value)}
+                            placeholder="Beschrijf de taak en het gewenste resultaat."
+                        />
+
+                        <label htmlFor="edit-priority">Prioriteit (0-10)</label>
+                        <select id="edit-priority" value={editPriority} onChange={event => setEditPriority(event.target.value)}>
+                            {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(value => (
+                                <option key={value} value={value}>{value}{value === 10 ? " · Hoogst" : value === 0 ? " · Normaal" : ""}</option>
+                            ))}
+                        </select>
+
+                        {actionError && <p className="error-message" role="alert">{actionError}</p>}
+
+                        <div className="task-dialog-actions">
+                            <button type="button" className="task-dialog-cancel" onClick={() => setEditOpen(false)}>Annuleren</button>
+                            <button type="submit" className="task-dialog-save" disabled={actionLoading}>
+                                {actionLoading ? "Opslaan…" : "Opslaan"}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        )}
+
+        {cancelOpen && displayedTask && (
+            <div className="task-dialog-overlay" role="dialog" aria-modal="true" aria-label="Annuleer taak">
+                <div className="task-dialog task-dialog-confirm">
+                    <div className="task-dialog-heading">
+                        <h3>Taak annuleren</h3>
+                        <button className="task-dialog-close" type="button" onClick={() => setCancelOpen(false)}>×</button>
+                    </div>
+                    <p>Weet u zeker dat u de taak <strong>{displayedTask.title}</strong> wilt annuleren? Lopende stappen worden gestopt.</p>
+                    <div className="task-dialog-actions">
+                        <button type="button" className="task-dialog-cancel" onClick={() => setCancelOpen(false)}>Nee</button>
+                        <button type="button" className="task-dialog-confirm" onClick={handleCancel} disabled={actionLoading}>
+                            {actionLoading ? "Annuleren…" : "Ja, annuleren"}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        )}
+
+        {deleteOpen && displayedTask && (
+            <div className="task-dialog-overlay" role="dialog" aria-modal="true" aria-label="Verwijder taak">
+                <div className="task-dialog task-dialog-confirm">
+                    <div className="task-dialog-heading">
+                        <h3>Taak verwijderen</h3>
+                        <button className="task-dialog-close" type="button" onClick={() => setDeleteOpen(false)}>×</button>
+                    </div>
+                    <p>Weet u zeker dat u de taak <strong>{displayedTask.title}</strong> en alle bijbehorende stappen wilt verwijderen? Dit kan niet ongedaan worden gemaakt.</p>
+                    <div className="task-dialog-actions">
+                        <button type="button" className="task-dialog-cancel" onClick={() => setDeleteOpen(false)}>Nee</button>
+                        <button type="button" className="task-dialog-confirm" onClick={handleDelete} disabled={actionLoading}>
+                            {actionLoading ? "Verwijderen…" : "Ja, verwijderen"}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        )}
+
         </main>
     );
 }

@@ -28,7 +28,7 @@ const getBenchmarkRanking = require("./services/benchmarkRanking");
 const runBenchmarks = require("./services/benchmarkRunner");
 const { logger } = require("./services/logger");
 const { createSecurityMiddleware } = require("./middleware/security");
-const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask } = require("./services/agentTaskService");
+const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, deleteAgentTask } = require("./services/agentTaskService");
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 
@@ -912,6 +912,108 @@ app.patch("/api/tasks/:id/cancel", operationLimiter, async (req, res) => {
             success: false,
             message: "Failed to cancel task."
         });
+    }
+});
+
+// Retry a failed or execution_failed task.
+app.post("/api/tasks/:id/retry", operationLimiter, async (req, res) => {
+    try {
+        const result = await retryAgentTask(req.params.id);
+
+        if (result.kind === "not_found") {
+            return res.status(404).json({ success: false, message: "Task not found." });
+        }
+
+        if (result.kind === "not_retryable") {
+            return res.status(409).json({
+                success: false,
+                message: `Task cannot be retried (status: ${result.task.status}).`
+            });
+        }
+
+        if (result.kind === "in_progress") {
+            return res.status(409).json({
+                success: false,
+                message: "Task is currently being executed and cannot be retried.",
+                task: result.task
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Task reset for retry. The worker will pick it up on the next poll.",
+            task: result.task
+        });
+    } catch (error) {
+        logger.error("Failed to retry agent task", { taskId: req.params.id, error });
+        res.status(500).json({ success: false, message: "Failed to retry task." });
+    }
+});
+
+// Update task (title, description, priority).
+app.patch("/api/tasks/:id", operationLimiter, async (req, res) => {
+    try {
+        const { title, description, priority } = req.body || {};
+        const result = await updateAgentTask(req.params.id, { title, description, priority });
+
+        if (result.kind === "not_found") {
+            return res.status(404).json({ success: false, message: "Task not found." });
+        }
+
+        if (result.kind === "in_progress") {
+            return res.status(409).json({
+                success: false,
+                message: "Task is currently being executed and cannot be edited.",
+                task: result.task
+            });
+        }
+
+        if (result.kind === "already_finished") {
+            return res.status(409).json({
+                success: false,
+                message: `Task is already ${result.task.status} and cannot be edited.`
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Task updated successfully.",
+            task: result.task
+        });
+    } catch (error) {
+        if (error instanceof TypeError) {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        logger.error("Failed to update agent task", { taskId: req.params.id, error });
+        res.status(500).json({ success: false, message: "Failed to update task." });
+    }
+});
+
+// Delete task.
+app.delete("/api/tasks/:id", operationLimiter, async (req, res) => {
+    try {
+        const result = await deleteAgentTask(req.params.id);
+
+        if (result.kind === "not_found") {
+            return res.status(404).json({ success: false, message: "Task not found." });
+        }
+
+        if (result.kind === "in_progress") {
+            return res.status(409).json({
+                success: false,
+                message: "Task is currently being executed and cannot be deleted.",
+                task: result.task
+            });
+        }
+
+        res.json({
+            success: true,
+            message: "Task deleted successfully.",
+            task: result.task
+        });
+    } catch (error) {
+        logger.error("Failed to delete agent task", { taskId: req.params.id, error });
+        res.status(500).json({ success: false, message: "Failed to delete task." });
     }
 });
 
