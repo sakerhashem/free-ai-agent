@@ -226,6 +226,8 @@ test("planner prompt derives the exact execution allowlist and requires a tool f
         assert.match(PLANNER_SYSTEM_INSTRUCTION, new RegExp(`\\"${toolName}\\"`));
     }
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /Every returned step must have a valid toolName/);
+    assert.match(PLANNER_SYSTEM_INSTRUCTION, /concrete, focused search query/);
+    assert.match(PLANNER_SYSTEM_INSTRUCTION, /supplied to analysis steps automatically/);
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /return \{\"steps\":\[\]\}/);
 });
 

@@ -1,30 +1,162 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createServiceRequestGate } = require("../../src/services/serviceRequestGate");
-const { createWebSearch, SAFE_TOOLS } = require("../../src/services/taskTools");
+const { createWebSearch, SAFE_TOOLS, validateSearchInput } = require("../../src/services/taskTools");
 
-test("web_search reports a sanitized Wikipedia 429 with Retry-After metadata", async () => {
-    const gate = createServiceRequestGate({ sleep: async () => {}, random: () => 0.5 });
+const API_KEY = "tvly-test-key";
+
+function tavilyResult(overrides = {}) {
+    return {
+        title: "Clean energy report",
+        url: "https://research.example.org/reports/clean-energy",
+        content: "Solar and wind capacity increased during the year.",
+        published_date: "2026-02-01",
+        ...overrides
+    };
+}
+
+test("web_search calls Tavily and returns normalized source data", async () => {
+    let request;
     const webSearch = createWebSearch({
-        requestGate: gate,
-        httpGet: async () => {
-            const error = new Error("too many requests");
-            error.response = { status: 429, headers: { "retry-after": "8" } };
-            throw error;
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async (...args) => {
+            request = args;
+            return { data: { results: [tavilyResult()] } };
         }
     });
 
-    await assert.rejects(webSearch({ query: "safe test" }), error => {
-        assert.equal(error.name, "ExternalServiceError");
-        assert.equal(error.service, "Wikipedia API");
-        assert.equal(error.status, 429);
-        assert.equal(error.errorCategory, "rate_limited");
-        assert.equal(error.retryAfterMs, 8000);
-        assert.doesNotMatch(error.message, /safe test|too many requests/i);
+    const result = await webSearch({ query: "  clean   energy Belgium  ", limit: 3 });
+    assert.equal(request[0], "https://api.tavily.com/search");
+    assert.equal(request[1].query, "clean energy Belgium");
+    assert.equal(request[1].max_results, 3);
+    assert.equal(request[2].headers.Authorization, `Bearer ${API_KEY}`);
+    assert.equal(request[2].timeout, 10000);
+    assert.deepEqual(result, {
+        source: "Tavily Search",
+        query: "clean energy Belgium",
+        results: [{
+            title: "Clean energy report",
+            url: "https://research.example.org/reports/clean-energy",
+            snippet: "Solar and wind capacity increased during the year.",
+            domain: "research.example.org",
+            publishedDate: "2026-02-01"
+        }]
+    });
+});
+
+test("returns several valid results and enforces the result and field limits", async () => {
+    const webSearch = createWebSearch({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async () => ({ data: { results: Array.from({ length: 8 }, (_, index) => tavilyResult({
+            title: `Title ${index} ${"é".repeat(300)}`,
+            content: `${"évidence ".repeat(100)}<b>fresh</b>\nresult`,
+            published_date: "2026-02-01"
+        })) } })
+    });
+    const result = await webSearch({ query: "current energy statistics", limit: 5 });
+    assert.equal(result.results.length, 5);
+    for (const item of result.results) {
+        assert.ok(item.title.length <= 160);
+        assert.ok(item.snippet.length <= 250);
+        assert.ok(item.url.length <= 900);
+        assert.equal(item.snippet.includes("<b>"), false);
+        assert.equal(item.domain, "research.example.org");
+    }
+    assert.ok(Buffer.byteLength(JSON.stringify(result)) < 20 * 1024);
+});
+
+test("returns an empty result list for a valid no-results response", async () => {
+    const webSearch = createWebSearch({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async () => ({ data: { results: [] } })
+    });
+    assert.deepEqual(await webSearch({ query: "no matching documents" }), {
+        source: "Tavily Search",
+        query: "no matching documents",
+        results: []
+    });
+});
+
+test("requires a Tavily key and does not silently use Wikipedia", async () => {
+    let calls = 0;
+    const webSearch = createWebSearch({
+        apiKey: " ",
+        httpPost: async () => { calls += 1; }
+    });
+    await assert.rejects(webSearch({ query: "energy" }), error => {
+        assert.equal(error.name, "ConfigurationError");
+        assert.equal(error.errorCategory, "permanent");
+        assert.equal(error.service, "Tavily Search");
+        assert.match(error.message, /TAVILY_API_KEY/);
         return true;
     });
-    assert.equal(gate.getBlockedUntil() > Date.now(), true);
+    assert.equal(calls, 0);
     assert.deepEqual(Object.keys(SAFE_TOOLS).sort(), ["analyze_text", "web_search"]);
+});
+
+test("reads TAVILY_API_KEY at invocation time for backend dotenv load order", async () => {
+    const previousKey = process.env.TAVILY_API_KEY;
+    let authorization;
+    const webSearch = createWebSearch({
+        requestGate: { run: operation => operation() },
+        httpPost: async (_url, _body, config) => {
+            authorization = config.headers.Authorization;
+            return { data: { results: [tavilyResult()] } };
+        }
+    });
+    try {
+        process.env.TAVILY_API_KEY = "tvly-loaded-after-module-import";
+        await webSearch({ query: "energy" });
+        assert.equal(authorization, "Bearer tvly-loaded-after-module-import");
+    } finally {
+        if (previousKey === undefined) delete process.env.TAVILY_API_KEY;
+        else process.env.TAVILY_API_KEY = previousKey;
+    }
+});
+
+test("rejects malformed Tavily response data and filters unusable URLs/results", async () => {
+    const malformed = createWebSearch({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async () => ({ data: { results: {} } })
+    });
+    await assert.rejects(malformed({ query: "energy" }), /invalid response/i);
+
+    const filtered = createWebSearch({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async () => ({ data: { results: [
+            tavilyResult({ url: "javascript:alert(1)" }),
+            tavilyResult({ url: "https://user:pass@example.org/private" }),
+            tavilyResult({ content: "  " }),
+            tavilyResult()
+        ] } })
+    });
+    assert.equal((await filtered({ query: "energy" })).results.length, 1);
+});
+
+test("maps Tavily timeouts, provider errors, and 429 Retry-After for the worker retry policy", async () => {
+    for (const [failure, status, category, retryAfter] of [
+        [Object.assign(new Error("too many requests"), { response: { status: 429, headers: { "retry-after": "8" } } }), 429, "rate_limited", 8000],
+        [Object.assign(new Error("provider unavailable"), { response: { status: 503 } }), 503, "transient", null],
+        [Object.assign(new Error("timeout"), { code: "ECONNABORTED" }), null, "transient", null]
+    ]) {
+        const gate = createServiceRequestGate({ sleep: async () => {}, random: () => 0.5 });
+        const webSearch = createWebSearch({ apiKey: API_KEY, requestGate: gate, httpPost: async () => { throw failure; } });
+        await assert.rejects(webSearch({ query: "safe test" }), error => {
+            assert.equal(error.name, "ExternalServiceError");
+            assert.equal(error.service, "Tavily Search");
+            assert.equal(error.status, status);
+            assert.equal(error.errorCategory, category);
+            assert.equal(error.retryAfterMs, retryAfter);
+            assert.doesNotMatch(error.message, /safe test|too many requests|provider unavailable/i);
+            return true;
+        });
+        if (status === 429) assert.equal(gate.getBlockedUntil() > Date.now(), true);
+    }
 });
 
 test("web research requests are serialized and a 429 cools down queued requests", async () => {
@@ -41,27 +173,37 @@ test("web research requests are serialized and a 429 cools down queued requests"
     let maxActive = 0;
     let calls = 0;
     const webSearch = createWebSearch({
+        apiKey: API_KEY,
         requestGate: gate,
-        httpGet: async () => {
+        httpPost: async () => {
             active += 1;
             maxActive = Math.max(maxActive, active);
             calls += 1;
             await new Promise(resolve => setImmediate(resolve));
             active -= 1;
             if (calls === 1) {
-                const error = new Error("rate limited");
-                error.response = { status: 429, headers: { "retry-after": "4" } };
-                throw error;
+                throw Object.assign(new Error("rate limited"), {
+                    response: { status: 429, headers: { "retry-after": "4" } }
+                });
             }
-            return { data: { query: { search: [] } } };
+            return { data: { results: [] } };
         }
     });
 
-    const first = webSearch({ query: "one" });
-    const second = webSearch({ query: "two" });
-    const outcomes = await Promise.allSettled([first, second]);
+    const outcomes = await Promise.allSettled([
+        webSearch({ query: "one" }),
+        webSearch({ query: "two" })
+    ]);
     assert.equal(maxActive, 1);
     assert.equal(outcomes[0].status, "rejected");
     assert.equal(outcomes[1].status, "fulfilled");
     assert.deepEqual(waits, [4000]);
+});
+
+test("validates only bounded, non-empty search input", () => {
+    assert.deepEqual(validateSearchInput({ query: "  current   sources ", limit: 5 }), {
+        query: "current sources", limit: 5
+    });
+    assert.throws(() => validateSearchInput({ query: "" }), /1 to 300/);
+    assert.throws(() => validateSearchInput({ query: "x", limit: 6 }), /1 to 5/);
 });

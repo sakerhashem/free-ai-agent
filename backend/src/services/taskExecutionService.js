@@ -24,6 +24,29 @@ function safeErrorMessage(error) {
     return String(error?.message || "Step execution failed.").slice(0, 2000);
 }
 
+const MAX_ANALYSIS_INPUT_CHARS = 5000;
+
+function buildAnalysisText(task, step) {
+    const evidence = (task?.steps || [])
+        .filter(previous => previous.stepNumber < step.stepNumber &&
+            previous.status === "completed" && previous.toolName === "web_search")
+        .sort((a, b) => a.stepNumber - b.stepNumber)
+        .flatMap(previous => {
+            const output = previous.output;
+            if (!Array.isArray(output?.results)) return [];
+            const rows = output.results.map(result =>
+                `- ${result.title} (${result.domain || "unknown domain"}; ${result.url}): ${result.snippet}`
+            );
+            return [`Search ${previous.stepNumber}: ${output.query || previous.description}`, ...rows];
+        })
+        .join("\n");
+    if (!evidence) return step.description;
+    const heading = `Task: ${task?.title || "Research task"}\nAnalysis: ${step.description}\nPrior web research:\n`;
+    const combined = `${heading}${evidence}`;
+    if (combined.length <= MAX_ANALYSIS_INPUT_CHARS) return combined;
+    return `${combined.slice(0, MAX_ANALYSIS_INPUT_CHARS - 20)}\n[Evidence truncated]`;
+}
+
 function createTaskExecutionService({
     prismaClient = prisma,
     tools = SAFE_TOOLS,
@@ -138,7 +161,7 @@ function createTaskExecutionService({
         });
     }
 
-    function prepareToolInput(step) {
+    function prepareToolInput(step, task = null) {
         if (typeof step.toolName !== "string" || !Object.hasOwn(tools, step.toolName)) {
             throw new TypeError(`Tool is not allowed: ${String(step.toolName)}`);
         }
@@ -148,7 +171,7 @@ function createTaskExecutionService({
             step.toolName === "web_search"
                 ? { query: step.description }
                 : step.toolName === "analyze_text"
-                    ? { text: step.description }
+                    ? { text: buildAnalysisText(task, step) }
                     : null
         );
 
@@ -166,7 +189,7 @@ function createTaskExecutionService({
 
         let prepared;
         try {
-            prepared = prepareToolInput(step);
+            prepared = prepareToolInput(step, task);
         } catch (error) {
             return { kind: "failed", error: safeErrorMessage(error), errorCategory: "permanent", step };
         }
@@ -307,7 +330,7 @@ function createTaskExecutionService({
                         error: message,
                         errorCategory: classification.category,
                         httpStatus: classification.status,
-                        service: error.service || (step.toolName === "web_search" ? "Wikipedia API" : null),
+                        service: error.service || (step.toolName === "web_search" ? "Tavily Search" : null),
                         retryAfterMs,
                         rateLimitDelayMs: error.rateLimitDelayMs ?? null,
                         stepId: step.id,
@@ -496,10 +519,14 @@ function createTaskExecutionService({
                 }
             }
 
-            for (const step of task.steps) {
-                const latestTask = await readTask(taskId, false);
+            for (const plannedStep of task.steps) {
+                const latestTask = await readTask(taskId);
                 if (!latestTask || latestTask.status === "cancelled") {
                     return response("cancelled", taskId);
+                }
+                const step = latestTask.steps.find(current => current.id === plannedStep.id);
+                if (!step) {
+                    return await failTask(task, workerId, `Step ${plannedStep.stepNumber} is missing from the task.`, plannedStep, "permanent");
                 }
                 if (latestTask.requiresApproval && latestTask.approvalStatus !== "approved") {
                     await releaseTask(taskId, workerId, "awaiting_approval");
@@ -516,7 +543,7 @@ function createTaskExecutionService({
                     return await pauseForApproval(task, step, workerId);
                 }
 
-                const execution = await executeStep(task, step, workerId, leaseDurationMs);
+                const execution = await executeStep(latestTask, step, workerId, leaseDurationMs);
                 if (execution.kind === "completed" || execution.kind === "already_completed") continue;
                 if (execution.kind === "cancelled") return response("cancelled", taskId);
                 if (execution.kind === "lease_lost") {

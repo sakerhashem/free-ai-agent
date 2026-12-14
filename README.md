@@ -220,7 +220,9 @@ The backend exposes the following main API endpoints:
 | GET | `/api/tasks/:id` | Retrieve a task and its steps |
 | PATCH | `/api/tasks/:id/cancel` | Cancel a task |
 
-Task execution is manually triggered and runs steps sequentially. The initial allowlist contains read-only Wikipedia search (`web_search`) and local text analysis (`analyze_text`); unsupported tools and unapproved steps are blocked. No background task worker is started by this endpoint.
+Task execution is manually triggered and runs steps sequentially. The allowlist contains read-only Tavily web search (`web_search`) and local text analysis (`analyze_text`); unsupported tools and unapproved steps are blocked. No background task worker is started by this endpoint.
+
+Configure `TAVILY_API_KEY` in `backend/.env` (and in the deployed service environment) to enable `web_search`. Tavily currently offers a free Researcher plan with 1,000 API credits per month and no credit card requirement. If the key is missing, web search fails with a configuration error; the agent does not fall back to Wikipedia. Exhausting the free credits stops requests until the monthly reset unless an operator explicitly upgrades the Tavily account. Search results are read-only and include source URLs, domains, snippets, and publication dates when supplied by the provider.
 
 All API endpoints use the backend base URL:
 

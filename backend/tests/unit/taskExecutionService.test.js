@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createTaskExecutionService } = require("../../src/services/taskExecutionService");
+const { SAFE_TOOLS, createWebSearch } = require("../../src/services/taskTools");
 
 const silentLogger = { info() {}, warn() {}, error() {} };
 
@@ -231,9 +232,9 @@ test("defers a 429 step with Retry-After instead of burning immediate attempts",
         validateInput: textTool.validateInput,
         execute: () => {
             calls += 1;
-            const error = new Error("Wikipedia request failed: HTTP 429");
+            const error = new Error("Tavily Search request failed: HTTP 429");
             error.name = "ExternalServiceError";
-            error.service = "Wikipedia API";
+            error.service = "Tavily Search";
             error.status = 429;
             error.errorCategory = "rate_limited";
             error.retryAfterMs = 45000;
@@ -248,7 +249,7 @@ test("defers a 429 step with Retry-After instead of burning immediate attempts",
     }).executeTask("task-1");
 
     assert.equal(result.kind, "rate_limited");
-    assert.equal(result.service, "Wikipedia API");
+    assert.equal(result.service, "Tavily Search");
     assert.equal(result.httpStatus, 429);
     assert.equal(result.retryAfterMs, 45000);
     assert.equal(result.retryDelayMs, 45000);
@@ -293,8 +294,8 @@ test("does not retry permanent external HTTP errors", async () => {
         validateInput: textTool.validateInput,
         execute: () => {
             calls += 1;
-            const error = new Error("Wikipedia request failed: HTTP 400");
-            error.service = "Wikipedia API";
+            const error = new Error("Tavily Search request failed: HTTP 400");
+            error.service = "Tavily Search";
             error.status = 400;
             throw error;
         }
@@ -471,6 +472,39 @@ test("rejects unusable successful tool output and does not create a completed ta
     assert.equal(db.state.steps[0].status, "failed");
     assert.equal(db.state.task.status, "failed");
     assert.notEqual(db.state.task.status, "completed");
+});
+
+test("passes results from multiple web searches into a following analyze_text step", async () => {
+    const db = fakePrisma({ steps: [
+        makeStep(1, { toolName: "web_search", description: "solar energy capacity Belgium" }),
+        makeStep(2, { toolName: "web_search", description: "wind energy capacity Belgium" }),
+        makeStep(3, { toolName: "analyze_text", description: "Compare the solar and wind findings." })
+    ] });
+    const webSearch = createWebSearch({
+        apiKey: "test-key",
+        requestGate: { run: operation => operation() },
+        httpPost: async (_url, body) => ({ data: { results: [{
+            title: `${body.query} report`,
+            url: `https://research.example.org/${body.query.split(" ")[0]}`,
+            content: `${body.query} renewable generation data for Belgium.`
+        }] } })
+    });
+    let analysisInput = "";
+    const result = await makeService(db, {
+        web_search: { validateInput: SAFE_TOOLS.web_search.validateInput, execute: webSearch },
+        analyze_text: {
+            validateInput: SAFE_TOOLS.analyze_text.validateInput,
+            execute: input => {
+                analysisInput = input.text;
+                return SAFE_TOOLS.analyze_text.execute(input);
+            }
+        }
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.match(analysisInput, /solar energy capacity Belgium report/);
+    assert.match(analysisInput, /wind energy capacity Belgium report/);
+    assert.match(analysisInput, /research\.example\.org/);
 });
 
 test("recovers a running step after its task lease expires", async () => {

@@ -278,8 +278,8 @@ test("worker schedules rate-limited tasks using Retry-After within task retry li
             db.tasks.get(taskId).status = "execution_failed";
             return {
                 kind: "rate_limited",
-                error: "Wikipedia API request failed: HTTP 429",
-                service: "Wikipedia API",
+                error: "Tavily Search request failed: HTTP 429",
+                service: "Tavily Search",
                 httpStatus: 429,
                 errorCategory: "rate_limited",
                 retryAfterMs: 60000

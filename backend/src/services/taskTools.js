@@ -3,7 +3,11 @@ const createServiceRequestGate = require("./serviceRequestGate");
 const { toExternalServiceError } = require("./retryPolicy");
 
 const MAX_SEARCH_RESULTS = 5;
-const wikipediaRequestGate = createServiceRequestGate({ baseDelayMs: 5000, maxDelayMs: 300000 });
+const MAX_TITLE_LENGTH = 160;
+const MAX_URL_LENGTH = 900;
+const MAX_SNIPPET_LENGTH = 250;
+const TAVILY_SEARCH_URL = "https://api.tavily.com/search";
+const tavilyRequestGate = createServiceRequestGate({ baseDelayMs: 5000, maxDelayMs: 300000 });
 
 function validateSearchInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -53,43 +57,95 @@ function validateAnalysisInput(input) {
     return { text };
 }
 
-function createWebSearch({ httpGet = axios.get, requestGate = wikipediaRequestGate } = {}) {
+function normalizeText(value, maxLength) {
+    return value
+        .replace(/<[^>]*>/g, " ")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, maxLength);
+}
+
+function normalizeTavilyResult(result) {
+    if (!result || typeof result !== "object" || Array.isArray(result)) return null;
+
+    const title = typeof result.title === "string" ? normalizeText(result.title, MAX_TITLE_LENGTH) : "";
+    const snippet = typeof result.content === "string" ? normalizeText(result.content, MAX_SNIPPET_LENGTH) : "";
+    if (!title || !snippet || typeof result.url !== "string" || result.url.length > MAX_URL_LENGTH) return null;
+
+    let url;
+    try {
+        url = new URL(result.url);
+    } catch {
+        return null;
+    }
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) return null;
+
+    const normalized = {
+        title,
+        url: url.toString(),
+        snippet,
+        domain: url.hostname.toLowerCase()
+    };
+    const publishedDate = typeof result.published_date === "string"
+        ? normalizeText(result.published_date, 40)
+        : "";
+    if (publishedDate) normalized.publishedDate = publishedDate;
+    return normalized;
+}
+
+function createWebSearch({
+    httpPost = axios.post,
+    requestGate = tavilyRequestGate,
+    apiKey
+} = {}) {
     return async function webSearch(input) {
         const { query, limit } = validateSearchInput(input);
+        const configuredApiKey = apiKey === undefined ? process.env.TAVILY_API_KEY : apiKey;
+        if (typeof configuredApiKey !== "string" || !configuredApiKey.trim()) {
+            const error = new Error("web_search requires TAVILY_API_KEY. Configure a Tavily Search API key to enable web research.");
+            error.name = "ConfigurationError";
+            error.errorCategory = "permanent";
+            error.service = "Tavily Search";
+            throw error;
+        }
+
         let response;
         try {
-            response = await requestGate.run(() => httpGet("https://en.wikipedia.org/w/api.php", {
-                params: {
-                    action: "query",
-                    list: "search",
-                    srsearch: query,
-                    srlimit: limit,
-                    format: "json",
-                    origin: "*"
+            response = await requestGate.run(() => httpPost(TAVILY_SEARCH_URL, {
+                query,
+                search_depth: "basic",
+                max_results: limit,
+                include_answer: false,
+                include_raw_content: false,
+                include_images: false
+            }, {
+                headers: {
+                    Authorization: `Bearer ${configuredApiKey.trim()}`,
+                    "Content-Type": "application/json"
                 },
-                headers: { "User-Agent": "FreeAIAgent/1.0 (read-only research tool)" },
                 timeout: 10000,
-                maxContentLength: 1024 * 1024
+                maxContentLength: 1024 * 1024,
+                maxBodyLength: 32 * 1024
             }));
         } catch (error) {
-            throw toExternalServiceError(error, "Wikipedia API");
+            throw toExternalServiceError(error, "Tavily Search");
         }
 
-        const results = response.data?.query?.search;
-        if (!Array.isArray(results)) {
-            throw new Error("web_search returned an invalid response.");
+        if (!response?.data || typeof response.data !== "object" || !Array.isArray(response.data.results)) {
+            const error = new TypeError("Tavily Search returned an invalid response.");
+            error.service = "Tavily Search";
+            throw error;
         }
 
+        const results = response.data.results
+            .slice(0, limit)
+            .map(normalizeTavilyResult)
+            .filter(Boolean);
         return {
-            source: "Wikipedia",
+            source: "Tavily Search",
             query,
-            results: results.slice(0, limit).map(result => ({
-                title: String(result.title || "").slice(0, 300),
-                snippet: String(result.snippet || "").replace(/<[^>]*>/g, "").slice(0, 1000),
-                url: Number.isSafeInteger(Number(result.pageid))
-                    ? `https://en.wikipedia.org/?curid=${Number(result.pageid)}`
-                    : `https://en.wikipedia.org/wiki/${encodeURIComponent(String(result.title || "").replace(/ /g, "_"))}`
-            }))
+            results
         };
     };
 }
@@ -128,5 +184,6 @@ module.exports = {
     validateAnalysisInput,
     webSearch,
     createWebSearch,
+    normalizeTavilyResult,
     analyzeText
 };
