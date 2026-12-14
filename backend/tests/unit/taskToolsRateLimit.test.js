@@ -204,6 +204,9 @@ test("validates only bounded, non-empty search input", () => {
     assert.deepEqual(validateSearchInput({ query: "  current   sources ", limit: 5 }), {
         query: "current sources", limit: 5
     });
-    assert.throws(() => validateSearchInput({ query: "" }), /1 to 300/);
+    assert.equal(validateSearchInput({ query: "x".repeat(300) }).query.length, 300);
+    assert.throws(() => validateSearchInput({ query: "x".repeat(301) }), /cannot exceed 300/);
+    assert.throws(() => validateSearchInput({ query: "" }), /cannot be empty/);
+    assert.throws(() => validateSearchInput({ query: "   \n\t " }), /cannot be empty/);
     assert.throws(() => validateSearchInput({ query: "x", limit: 6 }), /1 to 5/);
 });

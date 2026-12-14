@@ -1231,6 +1231,36 @@
     color: #166534;
 }
 
+.task-status-integrity-unverified,
+.task-integrity-warning,
+.task-integrity-list-warning {
+    background: #fff7ed;
+    color: #9a3412;
+}
+
+.task-status-integrity-unverified {
+    border: 1px solid #fdba74;
+}
+
+.task-integrity-list-warning {
+    display: block;
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 6px 8px;
+    border-radius: 6px;
+}
+
+.task-integrity-warning {
+    margin: 14px 0;
+    padding: 12px 14px;
+    border: 1px solid #fdba74;
+    border-radius: 8px;
+}
+
+.task-integrity-warning p {
+    margin: 5px 0 0;
+}
+
 .task-status-execution_failed,
 .task-status-planning_failed,
 .task-status-failed {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createTask, getTask, getTasks } from "../services/taskService";
+import { getTaskStatusPresentation } from "../components/taskStatus";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
 
@@ -39,6 +40,11 @@ function safeTextList(value) {
 
 function StatusBadge({ status }) {
     return <span className={`task-status task-status-${status || "unknown"}`}>{displayStatus(status)}</span>;
+}
+
+function TaskStatus({ task }) {
+    const presentation = getTaskStatusPresentation(task);
+    return <span className={`task-status task-status-${presentation.className}`}>{presentation.label}</span>;
 }
 
 function Tasks() {
@@ -214,7 +220,10 @@ function Tasks() {
                                         aria-pressed={selectedId === task.id}
                                     >
                                         <span className="task-list-title">{task.title}</span>
-                                        <StatusBadge status={task.status} />
+                                        <TaskStatus task={task} />
+                                        {task.integrity?.valid === false && (
+                                            <span className="task-integrity-list-warning">Stored result is not verified as successfully completed.</span>
+                                        )}
                                         <span className="task-list-meta">
                                             Priority {task.priority ?? 0} · Updated {formatDate(task.updatedAt || task.createdAt)}
                                         </span>
@@ -251,10 +260,19 @@ function Tasks() {
                                 <div className="task-detail-heading">
                                     <div>
                                         <h3>{displayedTask.title}</h3>
-                                        <StatusBadge status={displayedTask.status} />
+                                        <TaskStatus task={displayedTask} />
                                     </div>
                                     <span className="task-progress-label">{progress}% complete</span>
                                 </div>
+                                {displayedTask.integrity?.valid === false && (
+                                    <div className="task-integrity-warning" role="alert">
+                                        <strong>Integrity unverified</strong>
+                                        <p>{getTaskStatusPresentation(displayedTask).warning}</p>
+                                        {typeof displayedTask.integrity.error === "string" && displayedTask.integrity.error && (
+                                            <p>Validation detail: {displayedTask.integrity.error}</p>
+                                        )}
+                                    </div>
+                                )}
                                 <div className="task-progress-track" role="progressbar" aria-label="Task progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
                                     <span style={{ width: `${progress}%` }} />
                                 </div>

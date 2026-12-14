@@ -1,14 +1,14 @@
 const prisma = require("../database/prismaClient");
 const askAgent = require("./aiAgent");
 const { logger } = require("./logger");
-const { SAFE_TOOLS } = require("./taskTools");
+const { SAFE_TOOLS, validateSearchInput } = require("./taskTools");
 
 const ALLOWED_TOOL_NAMES = Object.freeze(Object.keys(SAFE_TOOLS));
 
 const PLANNER_SYSTEM_INSTRUCTION = `You are a task planning assistant. Create a safe, practical plan for the user's task.
 Return only valid JSON with this shape: {"steps":[{"stepNumber":1,"title":"...","description":"...","toolName":"web_search"}]}
 Create between 1 and 20 steps in execution order. Each step must have a sequential stepNumber starting at 1, a concise title, an actionable description, and a required toolName selected from this exact allowlist: ${ALLOWED_TOOL_NAMES.map(name => `"${name}"`).join(", ")}.
-Use "web_search" only for read-only lookup of current public websites. Each web_search step description must be a concrete, focused search query naming the subject and adding a relevant location, date range, or comparison term when useful; avoid generic descriptions such as "find sources" or "research this topic". Use multiple distinct queries when coverage requires it. Follow the search steps with "analyze_text" steps whose descriptions explain how to organize or compare the gathered findings; stored search results from earlier steps will be supplied to analysis steps automatically. Use "analyze_text" only for local text analysis, comparison, extraction, and organizing findings. Every returned step must have a valid toolName; never omit it, set it to null, or invent an alias. If the task cannot be safely represented using these tools, return {"steps":[]} so the plan is rejected. Never provide tool input, code, shell commands, URLs to fetch, or instructions to call arbitrary services. Do not claim to execute steps. Never include live trading, purchases, publishing, sending messages, or other consequential external actions as executable steps; describe research or preparation only and flag that human approval will be needed before such actions.`;
+Use "web_search" only for read-only lookup of current public websites. Its description must be exactly one concrete, focused search query of at most 300 characters after whitespace normalization. Never put the full task description, instructions, or a paragraph in a query. Preserve key names, platforms, products, and geographic context. Split distinct research facets into separate targeted web_search steps rather than combining them into a long query. Avoid generic queries such as "find sources" or "research this topic". Follow searches with "analyze_text" steps whose descriptions explain how to organize or compare the findings; stored search results from earlier steps will be supplied automatically. Use "analyze_text" only for local text analysis, comparison, extraction, and organizing findings. Every returned step must have a valid toolName; never omit it, set it to null, or invent an alias. If the task cannot be safely represented using these tools, return {"steps":[]} so the plan is rejected. Never provide tool input, code, shell commands, URLs to fetch, or instructions to call arbitrary services. Do not claim to execute steps. Never include live trading, purchases, publishing, sending messages, or other consequential external actions as executable steps; describe research or preparation only and flag that human approval will be needed before such actions.`;
 
 function parsePlanResponse(response) {
     const raw = typeof response === "string"
@@ -64,10 +64,21 @@ function parsePlanResponse(response) {
             );
         }
 
+        let description = step.description.trim();
+        if (step.toolName === "web_search") {
+            try {
+                description = validateSearchInput({ query: description }).query;
+            } catch (error) {
+                const invalidQuery = new TypeError(`Planner step ${index + 1} has an invalid web_search query: ${error.message}`);
+                invalidQuery.code = "PLANNER_INVALID_SEARCH_QUERY";
+                throw invalidQuery;
+            }
+        }
+
         return {
             stepNumber: index + 1,
             title: step.title.trim(),
-            description: step.description.trim(),
+            description,
             toolName: step.toolName,
             status: "pending"
         };
@@ -76,8 +87,11 @@ function parsePlanResponse(response) {
 
 function createTaskPlanner({
     prismaClient = prisma,
-    generatePlan = async task => askAgent(
-        [{ role: "user", content: `Task title: ${task.title}\n\nTask description:\n${task.description}` }],
+    generatePlan = async (task, { correction } = {}) => askAgent(
+        [
+            { role: "user", content: `Task title: ${task.title}\n\nTask description:\n${task.description}` },
+            ...(correction ? [{ role: "user", content: correction }] : [])
+        ],
         { systemInstruction: PLANNER_SYSTEM_INSTRUCTION, maxTokens: 2000 }
     ),
     loggerInstance = logger
@@ -178,8 +192,17 @@ function createTaskPlanner({
         }
 
         try {
-            const generationResult = await generatePlan(currentTask);
-            const steps = parsePlanResponse(generationResult);
+            let generationResult = await generatePlan(currentTask);
+            let steps;
+            try {
+                steps = parsePlanResponse(generationResult);
+            } catch (error) {
+                if (error?.code !== "PLANNER_INVALID_SEARCH_QUERY") throw error;
+                generationResult = await generatePlan(currentTask, {
+                    correction: "The previous plan was rejected because a web_search query was empty, unsafe, or longer than 300 characters. Generate a complete replacement plan. Each web_search description must be one concrete query of 1 to 300 characters, preserving key subject, platform, and location terms. Split separate research questions into separate steps; do not repeat the invalid long description."
+                });
+                steps = parsePlanResponse(generationResult);
+            }
             const plan = {
                 steps,
                 ...(typeof generationResult?.provider === "string"

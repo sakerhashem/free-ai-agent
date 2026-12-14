@@ -43,6 +43,64 @@ test("presents historical completed tasks with null result as explicitly inconsi
     assert.equal(db.state.task.result, null);
 });
 
+test("returns other tasks when one completed record has an integrity failure", async () => {
+    const invalidTask = {
+        id: "legacy-invalid",
+        status: "completed",
+        result: null,
+        steps: [{ id: "bad-step", taskId: "legacy-invalid", stepNumber: 1, status: "pending", output: null }]
+    };
+    const queuedTask = { id: "queued", status: "queued", result: null, steps: [] };
+    const warnings = [];
+    const db = {
+        agentTask: {
+            findMany: async () => [invalidTask, queuedTask]
+        }
+    };
+    const service = createAgentTaskService({
+        prismaClient: db,
+        loggerInstance: { warn: (...args) => warnings.push(args) }
+    });
+
+    const tasks = await service.getAgentTasks();
+    assert.equal(tasks.length, 2);
+    assert.equal(tasks[0].integrity.valid, false);
+    assert.match(tasks[0].integrity.error, /step 1 with status pending/i);
+    assert.equal(tasks[1].status, "queued");
+    assert.equal(tasks[1].integrity, undefined);
+    assert.equal(warnings.length, 0);
+});
+
+test("contains unexpected per-task integrity validation errors and marks that task unverified", async () => {
+    let deeplyNested = "usable evidence";
+    for (let index = 0; index < 20000; index += 1) deeplyNested = { nested: deeplyNested };
+    const invalidTask = {
+        id: "deep-result",
+        status: "completed",
+        result: null,
+        steps: [{ id: "deep-step", taskId: "deep-result", stepNumber: 1, status: "completed", toolName: "analyze_text", output: deeplyNested }]
+    };
+    const queuedTask = { id: "queued", status: "queued", result: null, steps: [] };
+    const warnings = [];
+    const db = { agentTask: { findMany: async () => [invalidTask, queuedTask] } };
+    const service = createAgentTaskService({
+        prismaClient: db,
+        loggerInstance: { warn: (...args) => warnings.push(args) }
+    });
+
+    const tasks = await service.getAgentTasks();
+    assert.equal(tasks.length, 2);
+    assert.deepEqual(tasks[0].integrity, {
+        valid: false,
+        status: "inconsistent",
+        error: "Completed task integrity could not be verified."
+    });
+    assert.equal(tasks[1].status, "queued");
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0][1].taskId, "deep-result");
+    assert.equal(warnings[0][1].errorName, "RangeError");
+});
+
 test("does not let cancellation overwrite a task that completed concurrently", async () => {
     let reads = 0;
     const db = makeDb({ id: "race", status: "running", result: null }, []);

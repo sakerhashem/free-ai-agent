@@ -749,7 +749,11 @@ app.get("/api/tasks", async (req, res) => {
             tasks
         });
     } catch (error) {
-        logger.error("Failed to fetch agent tasks", { error });
+        logger.error("Failed to fetch agent tasks", {
+            operation: "GET /api/tasks",
+            errorName: typeof error?.name === "string" ? error.name : "Error",
+            errorCode: typeof error?.code === "string" ? error.code : undefined
+        });
 
         res.status(500).json({
             success: false,

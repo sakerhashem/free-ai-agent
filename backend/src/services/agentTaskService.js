@@ -1,12 +1,23 @@
 
 const prisma = require("../database/prismaClient");
 const { getCompletedTaskIntegrityError } = require("./taskResultValidation");
+const { logger } = require("./logger");
 
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
-function annotateTaskIntegrity(task) {
+function annotateTaskIntegrity(task, loggerInstance = logger) {
     if (!task || task.status !== "completed") return task;
-    const error = getCompletedTaskIntegrityError(task);
+    let error;
+    try {
+        error = getCompletedTaskIntegrityError(task);
+    } catch (validationError) {
+        loggerInstance.warn("Completed task integrity validation failed", {
+            taskId: typeof task.id === "string" ? task.id : undefined,
+            errorName: typeof validationError?.name === "string" ? validationError.name : "Error",
+            errorCode: typeof validationError?.code === "string" ? validationError.code : undefined
+        });
+        error = "Completed task integrity could not be verified.";
+    }
     return {
         ...task,
         integrity: error
@@ -15,7 +26,7 @@ function annotateTaskIntegrity(task) {
     };
 }
 
-function createAgentTaskService({ prismaClient = prisma, now = () => new Date() } = {}) {
+function createAgentTaskService({ prismaClient = prisma, now = () => new Date(), loggerInstance = logger } = {}) {
 async function createAgentTask({ title, description, priority = 0 } = {}) {
     if (typeof description !== "string" || !description.trim()) {
         throw new TypeError("Task description is required.");
@@ -64,7 +75,7 @@ async function getAgentTasks({ limit = 20, status } = {}) {
         take: safeLimit,
         include: { steps: { orderBy: { stepNumber: "asc" } } }
     });
-    return tasks.map(annotateTaskIntegrity);
+    return tasks.map(task => annotateTaskIntegrity(task, loggerInstance));
 }
 
 async function getAgentTask(id) {
@@ -78,7 +89,7 @@ async function getAgentTask(id) {
             }
         }
     });
-    return annotateTaskIntegrity(task);
+    return annotateTaskIntegrity(task, loggerInstance);
 }
 
 async function cancelAgentTask(id) {
@@ -111,7 +122,7 @@ async function cancelAgentTask(id) {
             const latestTask = await transaction.agentTask.findUnique({ where: { id } });
             if (!latestTask) return { kind: "not_found" };
             if (TERMINAL_STATUSES.includes(latestTask.status)) {
-                return { kind: "already_finished", task: annotateTaskIntegrity(latestTask) };
+                return { kind: "already_finished", task: annotateTaskIntegrity(latestTask, loggerInstance) };
             }
             return { kind: "in_progress", task: latestTask };
         }

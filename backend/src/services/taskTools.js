@@ -3,11 +3,27 @@ const createServiceRequestGate = require("./serviceRequestGate");
 const { toExternalServiceError } = require("./retryPolicy");
 
 const MAX_SEARCH_RESULTS = 5;
+const MAX_SEARCH_QUERY_LENGTH = 300;
 const MAX_TITLE_LENGTH = 160;
 const MAX_URL_LENGTH = 900;
 const MAX_SNIPPET_LENGTH = 250;
 const TAVILY_SEARCH_URL = "https://api.tavily.com/search";
 const tavilyRequestGate = createServiceRequestGate({ baseDelayMs: 5000, maxDelayMs: 300000 });
+
+function normalizeSearchQuery(value) {
+    if (typeof value !== "string") {
+        throw new TypeError("web_search requires a text query.");
+    }
+    const query = value.trim().replace(/\s+/g, " ");
+    if (!query) throw new TypeError("web_search query cannot be empty.");
+    if (query.length > MAX_SEARCH_QUERY_LENGTH) {
+        throw new TypeError(`web_search query cannot exceed ${MAX_SEARCH_QUERY_LENGTH} characters.`);
+    }
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(query)) {
+        throw new TypeError("web_search query contains unsafe characters.");
+    }
+    return query;
+}
 
 function validateSearchInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -19,14 +35,7 @@ function validateSearchInput(input) {
         throw new TypeError("web_search input contains unsupported fields.");
     }
 
-    if (typeof input.query !== "string") {
-        throw new TypeError("web_search requires a text query.");
-    }
-
-    const query = input.query.trim().replace(/\s+/g, " ");
-    if (!query || query.length > 300 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(query)) {
-        throw new TypeError("web_search query must contain 1 to 300 safe characters.");
-    }
+    const query = normalizeSearchQuery(input.query);
 
     const limit = input.limit ?? 5;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SEARCH_RESULTS) {
@@ -181,6 +190,8 @@ const SAFE_TOOLS = Object.freeze({
 module.exports = {
     SAFE_TOOLS,
     validateSearchInput,
+    normalizeSearchQuery,
+    MAX_SEARCH_QUERY_LENGTH,
     validateAnalysisInput,
     webSearch,
     createWebSearch,

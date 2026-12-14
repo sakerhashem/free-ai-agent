@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
     createTaskPlanner,
+    parsePlanResponse,
     ALLOWED_TOOL_NAMES,
     PLANNER_SYSTEM_INSTRUCTION
 } = require("../../src/services/taskPlanner");
@@ -134,6 +135,68 @@ test("validates and saves a plan before marking the task planned", async () => {
     assert.equal(prismaClient.task.attempts, 0);
 });
 
+test("accepts a web_search query of exactly 300 characters", () => {
+    const query = "q".repeat(300);
+    const steps = parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Search", description: query, toolName: "web_search" }
+    ] }));
+    assert.equal(steps[0].description, query);
+    assert.equal(steps[0].description.length, 300);
+});
+
+test("rejects an overlong web_search query before persisting a plan", async () => {
+    await assertPlanRejected(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Search", description: "q".repeat(301), toolName: "web_search" }
+    ] }), /invalid web_search query.*300 characters/i);
+});
+
+test("retries plan generation once with explicit guidance when a search description is too long", async () => {
+    const prismaClient = createFakePrisma();
+    const tooLong = JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Research", description: "Research this marketplace thoroughly: ".repeat(12), toolName: "web_search" },
+        { stepNumber: 2, title: "Analyze", description: "Compare the evidence", toolName: "analyze_text" }
+    ] });
+    const corrected = JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Marketplace fees", description: "Amazon.de seller fees Germany 2026 VAT FBA", toolName: "web_search" },
+        { stepNumber: 2, title: "Seller rules", description: "Amazon.de marketplace Germany seller requirements 2026", toolName: "web_search" },
+        { stepNumber: 3, title: "Compare findings", description: "Compare fees, seller requirements, dates, and cite sources", toolName: "analyze_text" }
+    ] });
+    const calls = [];
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async (_task, options) => {
+            calls.push(options);
+            return calls.length === 1 ? tooLong : corrected;
+        },
+        loggerInstance: silentLogger
+    });
+
+    const result = await planner.planTask({
+        ...taskFixture(),
+        title: "Research selling on a European marketplace",
+        description: "Assess Amazon.de marketplace fees, VAT, seller requirements and fulfillment in Germany for a 2026 launch; compare current reliable sources and prepare analysis."
+    });
+
+    assert.equal(result.kind, "planned");
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].correction, /300 characters/);
+    assert.deepEqual(prismaClient.steps.slice(0, 2).map(step => step.description), [
+        "Amazon.de seller fees Germany 2026 VAT FBA",
+        "Amazon.de marketplace Germany seller requirements 2026"
+    ]);
+    assert.ok(prismaClient.steps.slice(0, 2).every(step => step.description.length <= 300));
+});
+
+test("accepts multiple concise targeted queries for a European marketplace task", () => {
+    const steps = parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Fees", description: "Amazon.de seller fees Germany 2026 VAT FBA", toolName: "web_search" },
+        { stepNumber: 2, title: "Regulations", description: "Germany online marketplace seller VAT rules 2026 official", toolName: "web_search" },
+        { stepNumber: 3, title: "Compare", description: "Compare fee and regulatory findings with citations", toolName: "analyze_text" }
+    ] }));
+    assert.equal(steps.filter(step => step.toolName === "web_search").length, 2);
+    assert.ok(steps.filter(step => step.toolName === "web_search").every(step => step.description.length <= 300));
+});
+
 test("worker planning claims the task with its lease and clears ownership when saved", async () => {
     const prismaClient = createFakePrisma();
     const planner = createTaskPlanner({
@@ -227,7 +290,7 @@ test("planner prompt derives the exact execution allowlist and requires a tool f
     }
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /Every returned step must have a valid toolName/);
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /concrete, focused search query/);
-    assert.match(PLANNER_SYSTEM_INSTRUCTION, /supplied to analysis steps automatically/);
+    assert.match(PLANNER_SYSTEM_INSTRUCTION, /stored search results from earlier steps will be supplied automatically/);
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /return \{\"steps\":\[\]\}/);
 });
 
