@@ -16,6 +16,7 @@ const selectBestModel = require("./services/selectBestModel");
 const getModelStatistics = require("./services/modelStatistics");
 const askAgent = require("./services/aiAgent");
 const startModelScheduler = require("./services/modelScheduler");
+const createEmbeddedTaskWorker = require("./services/embeddedTaskWorker");
 const express = require("express");
 const getModelHistory = require("./services/modelHistory");
 const getModelStats = require("./services/modelStats");
@@ -913,16 +914,18 @@ app.use((err, req, res, next) => {
 
 
 
+let scheduler;
+let shutdownPromise;
+const embeddedTaskWorker = createEmbeddedTaskWorker();
+
 const server = app.listen(PORT, () => {
     logger.info("Free AI Agent server started", {
         port: PORT
     });
 
     scheduler = startModelScheduler();
+    embeddedTaskWorker.startAfterServerListen();
 });
-
-let scheduler;
-let shutdownPromise;
 
 async function shutdown(signal) {
     if (shutdownPromise) {
@@ -938,9 +941,15 @@ async function shutdown(signal) {
             server.close(resolve);
         });
 
-        if (scheduler) {
-            await scheduler.stop();
-        }
+        const backgroundShutdowns = [Promise.resolve().then(() => embeddedTaskWorker.stop())];
+        if (scheduler) backgroundShutdowns.push(Promise.resolve().then(() => scheduler.stop()));
+
+        const shutdownResults = await Promise.allSettled(backgroundShutdowns);
+        shutdownResults.forEach(result => {
+            if (result.status === "rejected") {
+                logger.error("Background service shutdown failed", { error: result.reason });
+            }
+        });
 
         await serverClosed;
 
