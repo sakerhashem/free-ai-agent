@@ -509,11 +509,13 @@ function createTaskExecutionService({
             return response("completed", taskId);
         } catch (error) {
             const message = safeErrorMessage(error);
+            const permanentReportPromptFailure = error?.service === "task_report_prompt" &&
+                error?.errorCategory === "permanent";
             try {
                 await prismaClient.agentTask.updateMany({
                     where: { id: taskId, status: "running", workerId },
                     data: {
-                        status: "execution_failed",
+                        status: permanentReportPromptFailure ? "failed" : "execution_failed",
                         error: message,
                         failedAt: now(),
                         workerId: null,

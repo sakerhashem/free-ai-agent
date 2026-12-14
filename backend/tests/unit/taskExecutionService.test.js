@@ -459,6 +459,22 @@ test("does not mark a task complete when final report generation fails and prese
     assert.equal(db.state.task.result, undefined);
 });
 
+test("marks an invalid final report prompt permanently failed instead of scheduling a task retry", async () => {
+    const db = fakePrisma();
+    const promptError = Object.assign(new Error("Invalid conversation messages"), {
+        errorCategory: "permanent",
+        service: "task_report_prompt"
+    });
+    const service = makeService(db, { analyze_text: textTool }, {
+        createReport: async () => { throw promptError; }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /Invalid conversation messages/);
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, { analyzed: "Renewable energy Belgium" });
+    assert.equal(db.state.task.status, "failed");
+});
+
 test("retries report processing without repeating completed step actions", async () => {
     const db = fakePrisma();
     let toolCalls = 0;
