@@ -1141,18 +1141,17 @@
     gap: 8px;
 }
 
+
 .task-list-item {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
     align-items: center;
-    gap: 8px 14px;
+    justify-content: space-between;
+    gap: 12px;
     width: 100%;
     padding: 14px;
     border: 1px solid #e2e8f0;
     border-radius: 9px;
     background: #ffffff;
-    text-align: left;
-    cursor: pointer;
 }
 
 .task-list-item:hover {
@@ -1164,6 +1163,65 @@
     border-color: #93c5fd;
     background: #f8fbff;
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.08);
+}
+
+.task-list-select {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.task-list-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.task-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 7px;
+    border: 1px solid #e2e8f0;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #475569;
+    cursor: pointer;
+}
+
+.task-icon-button:hover:not(:disabled) {
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+
+.task-icon-button svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.task-icon-delete:hover:not(:disabled) {
+    background: #fef2f2;
+    color: #dc2626;
+}
+
+.task-icon-button:disabled {
+    opacity: 0.5;
+    cursor: wait;
 }
 
 .task-list-title {

@@ -160,8 +160,14 @@ function Tasks() {
 
     async function handleRefresh() {
         setRefreshing(true);
-        await Promise.all([refreshTasks(), refreshSelectedTask(selectedId)]);
-        setRefreshing(false);
+        try {
+            await Promise.all([
+                refreshTasks(),
+                selectedId ? refreshSelectedTask(selectedId) : Promise.resolve()
+            ]);
+        } finally {
+            setRefreshing(false);
+        }
     }
 
     async function handleSubmit(event) {
@@ -302,24 +308,19 @@ function Tasks() {
                                 <h2>Your tasks</h2>
                                 <p>{tasks.length} {tasks.length === 1 ? "task" : "tasks"}</p>
                             </div>
-                            <button
-                                className="tasks-text-button"
-                                type="button"
-                                onClick={() => refreshTasks()}
-                                disabled={refreshing}
-                            >
-                                Reload list
-                            </button>
                         </div>
 
                         {loading ? <p className="tasks-empty">Loading tasks…</p> : tasks.length === 0 ? (
                             <p className="tasks-empty">No tasks yet. Create one to get started.</p>
-                        ) : (
-                            <div className="task-list">
-                                {tasks.map(task => (
+                        ):(
+                        <div className="task-list">
+                            {tasks.map(task => (
+                                <div
+                                    className={`task-list-item${selectedId === task.id ? " selected" : ""}`}
+                                    key={task.id}
+                                >
                                     <button
-                                        className={`task-list-item${selectedId === task.id ? " selected" : ""}`}
-                                        key={task.id}
+                                        className="task-list-select"
                                         type="button"
                                         onClick={() => {
                                             setSelectedTask(task);
@@ -328,21 +329,106 @@ function Tasks() {
                                         aria-pressed={selectedId === task.id}
                                     >
                                         <span className="task-list-title">{task.title}</span>
-                                        <TaskStatus task={task} />
-                                        {task.integrity?.valid === false && (
-                                            <span className="task-integrity-list-warning">Stored result is not verified as successfully completed.</span>
-                                        )}
                                         <span className="task-list-meta">
                                             Priority {task.priority ?? 0} · Updated {formatDate(task.updatedAt || task.createdAt)}
                                         </span>
+                                        {task.integrity?.valid === false && (
+                                            <span className="task-integrity-list-warning">
+                                                Stored result is not verified as successfully completed.
+                                            </span>
+                                        )}
                                         {ACTIVE_STATUSES.has(task.status) && Number(task.progress) > 0 && (
                                             <span className="task-list-progress" aria-label={`${task.progress}% complete`}>
                                                 <span style={{ width: `${Math.min(100, task.progress)}%` }} />
                                             </span>
                                         )}
                                     </button>
-                                ))}
-                            </div>
+
+                                    <div className="task-list-actions">
+                                        <TaskStatus task={task} />
+
+                                        {!TERMINAL_STATUSES.has(task.status) && task.status !== "running" && (
+                                            <button
+                                                type="button"
+                                                className="task-icon-button"
+                                                title="Bewerken"
+                                                aria-label={`Bewerk ${task.title}`}
+                                                onClick={() => {
+                                                    setSelectedTask(task);
+                                                    setSelectedId(task.id);
+                                                    openEdit(task);
+                                                }}
+                                            >
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M12 20h9" />
+                                                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                                                </svg>
+                                            </button>
+                                        )}
+
+                                        {["failed", "execution_failed"].includes(task.status) && (
+                                            <button
+                                                type="button"
+                                                className="task-icon-button"
+                                                title="Opnieuw starten"
+                                                aria-label={`Herstart ${task.title}`}
+                                                disabled={actionLoading}
+                                                onClick={async () => {
+                                                    setSelectedTask(task);
+                                                    setSelectedId(task.id);
+                                                    setActionError("");
+                                                    setActionLoading(true);
+                                                    try {
+                                                        const updated = await retryTask(task.id);
+                                                        setSelectedTask(updated);
+                                                        setTasks(current => current.map(item =>
+                                                            item.id === updated.id ? updated : item
+                                                        ));
+                                                        await refreshTasks();
+                                                    } catch (retryError) {
+                                                        setActionError(retryError.message);
+                                                    } finally {
+                                                        setActionLoading(false);
+                                                    }
+                                                }}
+                                            >
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M20 7v5h-5" />
+                                                    <path d="M4 17v-5h5" />
+                                                    <path d="M5.6 9a7 7 0 0 1 11.6-2L20 12" />
+                                                    <path d="M4 12l2.8 5a7 7 0 0 0 11.6-2" />
+                                                </svg>
+                                            </button>
+                                        )}
+
+                                        {!(
+                                            task.status === "running" &&
+                                            task.leaseExpiresAt &&
+                                            new Date(task.leaseExpiresAt) > new Date()
+                                        ) && (
+                                            <button
+                                                type="button"
+                                                className="task-icon-button task-icon-delete"
+                                                title="Verwijderen"
+                                                aria-label={`Verwijder ${task.title}`}
+                                                onClick={() => {
+                                                    setSelectedTask(task);
+                                                    setSelectedId(task.id);
+                                                    setDeleteOpen(true);
+                                                }}
+                                            >
+                                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M3 6h18" />
+                                                    <path d="M8 6V4h8v2" />
+                                                    <path d="m19 6-1 14H6L5 6" />
+                                                    <path d="M10 11v5M14 11v5" />
+                                                </svg>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
                         )}
                     </section>
 
