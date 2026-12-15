@@ -3,12 +3,18 @@ const assert = require("node:assert/strict");
 const validateAgentMessages = require("../../src/services/validateAgentMessages");
 const { runModelFallback } = require("../../src/services/aiAgent");
 const {
-    createTaskReportService,
+    createTaskReportService: createTaskReportServiceWithDefaults,
     parseReport,
     buildEvidenceMessages,
     validateReportSources,
     normalizeSourceUrl
 } = require("../../src/services/taskReportService");
+
+const createTaskReportService = options =>
+    createTaskReportServiceWithDefaults({
+        fetchSources: async () => [],
+        ...options
+    });
 
 const task = { title: "Compare insulation options", description: "Research stored results only" };
 
@@ -445,4 +451,204 @@ test("rejects an unverified source URL after the repair attempt", async () => {
     );
 
     assert.equal(calls, 2);
+});
+
+test("includes retrieved source text in final report evidence", async () => {
+    let capturedMessages;
+
+    const service = createTaskReportService({
+        fetchSources: async sources => [{
+            title: sources[0].title,
+            url: sources[0].url,
+            status: "retrieved",
+            contentType: "text/html",
+            text: "Insulation option A has a thermal conductivity of 0.035 W/mK."
+        }],
+        summarize: async messages => {
+            capturedMessages = messages;
+            return {
+                text: JSON.stringify({
+                    summary: "Insulation options were researched using retrieved sources.",
+                    findings: ["Option A has a thermal conductivity of 0.035 W/mK."],
+                    comparisons: [],
+                    conclusions: [],
+                    missingInformation: []
+                })
+            };
+        }
+    });
+
+    await service(
+        { id: 901, title: "Compare insulation options", description: "Research insulation" },
+        [{
+            stepNumber: 1,
+            status: "completed",
+            title: "Insulation option A",
+            toolName: "web_search",
+            output: {
+                results: [{
+                    title: "Insulation technical data",
+                    url: "https://example.com/insulation",
+                    snippet: "Technical information about insulation."
+                }]
+            }
+        }]
+    );
+
+    const evidenceText = capturedMessages.map(message => message.content).join("\n");
+
+    assert.match(evidenceText, /Retrieved source evidence/);
+    assert.match(evidenceText, /0\.035 W\/mK/);
+    assert.match(evidenceText, /"status":"retrieved"/);
+});
+
+test("records unavailable sources in final report evidence", async () => {
+    let capturedMessages;
+
+    const service = createTaskReportService({
+        fetchSources: async () => {
+            throw new Error("Network failure");
+        },
+        loggerInstance: {
+            warn() {},
+            error() {}
+        },
+        summarize: async messages => {
+            capturedMessages = messages;
+            return {
+                text: JSON.stringify({
+                    summary: "The insulation research has limited source evidence.",
+                    findings: ["The original search returned an insulation source."],
+                    comparisons: [],
+                    conclusions: [],
+                    missingInformation: ["The source page could not be retrieved."]
+                })
+            };
+        }
+    });
+
+    await service(
+        { id: 902, title: "Compare insulation options", description: "Research insulation" },
+        [{
+            stepNumber: 1,
+            status: "completed",
+            title: "Insulation option A",
+            toolName: "web_search",
+            output: {
+                results: [{
+                    title: "Insulation technical data",
+                    url: "https://example.com/insulation",
+                    snippet: "Technical information."
+                }]
+            }
+        }]
+    );
+
+    const evidenceText = capturedMessages.map(message => message.content).join("\n");
+
+    assert.match(evidenceText, /"status":"unavailable"/);
+    assert.match(evidenceText, /Source retrieval failed/);
+});
+
+test("deduplicates source URLs before fetching", async () => {
+    let receivedSources;
+
+    const service = createTaskReportService({
+        fetchSources: async sources => {
+            receivedSources = sources;
+            return [];
+        },
+        summarize: async () => ({
+            text: JSON.stringify({
+                summary: "The insulation research was completed using stored search results.",
+                findings: ["Search evidence was collected."],
+                comparisons: [],
+                conclusions: [],
+                missingInformation: []
+            })
+        })
+    });
+
+    await service(
+        { id: 903, title: "Compare insulation options", description: "Research insulation" },
+        [{
+            stepNumber: 1,
+            status: "completed",
+            title: "Insulation option A",
+            toolName: "web_search",
+            output: {
+                results: [
+                    {
+                        title: "Insulation data",
+                        url: "https://example.com/insulation",
+                        snippet: "First result."
+                    },
+                    {
+                        title: "Insulation data duplicate",
+                        url: "https://example.com/insulation#details",
+                        snippet: "Duplicate result."
+                    }
+                ]
+            }
+        }]
+    );
+
+    assert.equal(receivedSources.length, 1);
+});
+
+test("passes source evidence to both report generation and repair", async () => {
+    let calls = 0;
+    const capturedMessages = [];
+
+    const service = createTaskReportService({
+        fetchSources: async sources => [{
+            ...sources[0],
+            status: "retrieved",
+            text: "Retrieved insulation source content."
+        }],
+        summarize: async (messages, options) => {
+            calls += 1;
+            capturedMessages.push(messages);
+
+            if (calls === 1) {
+                return { text: "Invalid JSON" };
+            }
+
+            return {
+                text: JSON.stringify({
+                    summary: "The insulation research was completed using retrieved source evidence.",
+                    findings: ["Retrieved insulation source content was examined."],
+                    comparisons: [],
+                    conclusions: [],
+                    missingInformation: []
+                })
+            };
+        }
+    });
+
+    await service(
+        { id: 904, title: "Compare insulation options", description: "Research insulation" },
+        [{
+            stepNumber: 1,
+            status: "completed",
+            title: "Insulation option A",
+            toolName: "web_search",
+            output: {
+                results: [{
+                    title: "Insulation data",
+                    url: "https://example.com/insulation",
+                    snippet: "Insulation information."
+                }]
+            }
+        }]
+    );
+
+    assert.equal(calls, 2);
+
+    for (const messages of capturedMessages) {
+        assert.match(
+            messages.map(message => message.content).join("\n"),
+            /Retrieved insulation source content/
+        );
+    }
 });
