@@ -5,6 +5,7 @@ import { createTask, getTask, getTasks, retryTask, updateTask, deleteTask, cance
 import { getTaskStatusPresentation } from "../components/taskStatus";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 function displayStatus(status = "unknown") {
     return status.replaceAll("_", " ");
@@ -24,7 +25,7 @@ function formatJson(value) {
 
 function collectSources(value, sources = new Set()) {
     if (typeof value === "string") {
-        const matches = value.match(/https?:\/\/[^\s"'<>]+/g) || [];
+        const matches = value.match(/https?:\/[^"s"'<>]+/g) || [];
         matches.forEach(source => sources.add(source.replace(/[),.;]+$/, "")));
     } else if (Array.isArray(value)) {
         value.forEach(item => collectSources(item, sources));
@@ -74,6 +75,12 @@ function Tasks() {
             const latestTasks = await getTasks();
             setTasks(latestTasks);
             setError("");
+            // Set selectedTask directly from the list so buttons appear immediately
+            // without waiting for the detail endpoint (which may return 409).
+            const selected = latestTasks.find(t => t.id === selectedId);
+            if (selected) {
+                setSelectedTask(selected);
+            }
             setSelectedId(currentId => {
                 if (currentId && latestTasks.some(task => task.id === currentId)) return currentId;
                 return latestTasks[0]?.id || "";
@@ -83,19 +90,22 @@ function Tasks() {
         } finally {
             if (showLoading) setLoading(false);
         }
-    }, []);
+    }, [selectedId]);
 
     const refreshSelectedTask = useCallback(async id => {
         if (!id) return;
         try {
             const latestTask = await getTask(id);
+            // Only overwrite if this request is still for the currently selected task.
+            if (latestTask.id !== selectedId) return;
             setSelectedTask(latestTask);
             setTasks(current => current.map(task => task.id === id ? { ...task, ...latestTask } : task));
             setError("");
         } catch (fetchError) {
+            // Do not clear the existing selection if the detail refresh fails.
             setError(fetchError.message);
         }
-    }, []);
+    }, [selectedId]);
 
     useEffect(() => {
         let active = true;
@@ -104,6 +114,10 @@ function Tasks() {
                 if (!active) return;
                 setTasks(latestTasks);
                 setError("");
+                const selected = latestTasks.find(t => t.id === selectedId);
+                if (selected) {
+                    setSelectedTask(selected);
+                }
                 setSelectedId(currentId => {
                     if (currentId && latestTasks.some(task => task.id === currentId)) return currentId;
                     return latestTasks[0]?.id || "";
@@ -116,7 +130,7 @@ function Tasks() {
                 if (active) setLoading(false);
             });
         return () => { active = false; };
-    }, []);
+    }, [selectedId]);
 
     useEffect(() => {
         if (!selectedId) return undefined;
@@ -126,6 +140,8 @@ function Tasks() {
             try {
                 const latestTask = await getTask(selectedId);
                 if (!active) return;
+                // Only overwrite if this request is still for the currently selected task.
+                if (latestTask.id !== selectedId) return;
                 setSelectedTask(latestTask);
                 setTasks(current => current.map(task => task.id === selectedId ? { ...task, ...latestTask } : task));
                 setError("");
@@ -305,7 +321,10 @@ function Tasks() {
                                         className={`task-list-item${selectedId === task.id ? " selected" : ""}`}
                                         key={task.id}
                                         type="button"
-                                        onClick={() => setSelectedId(task.id)}
+                                        onClick={() => {
+                                            setSelectedTask(task);
+                                            setSelectedId(task.id);
+                                        }}
                                         aria-pressed={selectedId === task.id}
                                     >
                                         <span className="task-list-title">{task.title}</span>
@@ -374,54 +393,52 @@ function Tasks() {
                                 </div>
 
                                 <div className="task-actions">
-                                    {(!displayedTask.integrity || displayedTask.integrity.valid !== false) && (
-                                        <>
-                                            {["failed", "execution_failed"].includes(displayedTask.status) && (
-                                                <button
-                                                    className="task-action-button task-action-retry"
-                                                    type="button"
-                                                    onClick={handleRetry}
-                                                    disabled={actionLoading}
-                                                >
-                                                    {actionLoading ? "Herstarten…" : "Opnieuw proberen"}
-                                                </button>
-                                            )}
-                                            {(!["running", "execution_failed", "completed", "failed", "cancelled"].includes(displayedTask.status) || !displayedTask.leaseExpiresAt || new Date(displayedTask.leaseExpiresAt) <= new Date()) && (
-                                                <button
-                                                    className="task-action-button task-action-edit"
-                                                    type="button"
-                                                    onClick={() => openEdit(displayedTask)}
-                                                    disabled={actionLoading || displayedTask.status === "running"}
-                                                >
-                                                    Bewerken
-                                                </button>
-                                            )}
-                                            {ACTIVE_STATUSES.includes(displayedTask.status) && (
-                                                <button
-                                                    className="task-action-button task-action-cancel"
-                                                    type="button"
-                                                    onClick={() => { setCancelOpen(true); }}
-                                                    disabled={actionLoading}
-                                                >
-                                                    Annuleren
-                                                </button>
-                                            )}
-                                            {!(
-                                                displayedTask.status === "running" &&
-                                                displayedTask.leaseExpiresAt &&
-                                                new Date(displayedTask.leaseExpiresAt) > new Date()
-                                            ) && (
-                                                <button
-                                                    className="task-action-button task-action-delete"
-                                                    type="button"
-                                                    onClick={() => { setDeleteOpen(true); }}
-                                                    disabled={actionLoading}
-                                                >
-                                                    Verwijderen
-                                                </button>
-                                            )}
-                                        </>
-                                    )}
+                                    <>
+                                        {[`failed`, `execution_failed`].includes(displayedTask.status) && (
+                                            <button
+                                                className="task-action-button task-action-retry"
+                                                type="button"
+                                                onClick={handleRetry}
+                                                disabled={actionLoading}
+                                            >
+                                                {actionLoading ? "Herstarten…" : "Opnieuw proberen"}
+                                            </button>
+                                        )}
+                                        {!TERMINAL_STATUSES.has(displayedTask.status) && (
+                                            <button
+                                                className="task-action-button task-action-edit"
+                                                type="button"
+                                                onClick={() => openEdit(displayedTask)}
+                                                disabled={actionLoading || displayedTask.status === "running"}
+                                            >
+                                                Bewerken
+                                            </button>
+                                        )}
+                                        {ACTIVE_STATUSES.includes(displayedTask.status) && (
+                                            <button
+                                                className="task-action-button task-action-cancel"
+                                                type="button"
+                                                onClick={() => { setCancelOpen(true); }}
+                                                disabled={actionLoading}
+                                            >
+                                                Annuleren
+                                            </button>
+                                        )}
+                                        {!(
+                                            displayedTask.status === "running" &&
+                                            displayedTask.leaseExpiresAt &&
+                                            new Date(displayedTask.leaseExpiresAt) > new Date()
+                                        ) && (
+                                            <button
+                                                className="task-action-button task-action-delete"
+                                                type="button"
+                                                onClick={() => { setDeleteOpen(true); }}
+                                                disabled={actionLoading}
+                                            >
+                                                Verwijderen
+                                            </button>
+                                        )}
+                                    </>
                                 </div>
 
                                 {actionError && <p className="error-message" role="alert">{actionError}</p>}

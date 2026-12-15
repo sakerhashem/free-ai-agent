@@ -23,6 +23,23 @@ export async function getTasks() {
 
 export async function getTask(id) {
     const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}`);
+
+    // HTTP 409 is returned by the backend when a completed task has an
+    // integrity failure. The response still contains a usable task object
+    // that the frontend should display with the integrity warning.
+    if (response.status === 409) {
+        let data = {};
+        try {
+            data = await response.json();
+        } catch {
+            // Fall through to the normal error path below.
+        }
+        if (data && data.task) {
+            return data.task;
+        }
+        throw new Error("Failed to fetch task details.");
+    }
+
     const data = await readResponse(response, "Failed to fetch task details.");
     return data.task;
 }
