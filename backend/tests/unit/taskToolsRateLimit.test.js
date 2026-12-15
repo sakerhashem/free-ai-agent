@@ -29,7 +29,7 @@ test("web_search calls Tavily and returns normalized source data", async () => {
     const result = await webSearch({ query: "  clean   energy Belgium  ", limit: 3 });
     assert.equal(request[0], "https://api.tavily.com/search");
     assert.equal(request[1].query, "clean energy Belgium");
-    assert.equal(request[1].max_results, 3);
+    assert.equal(request[1].max_results, 15);
     assert.equal(request[2].headers.Authorization, `Bearer ${API_KEY}`);
     assert.equal(request[2].timeout, 10000);
     assert.deepEqual(result, {
@@ -40,6 +40,8 @@ test("web_search calls Tavily and returns normalized source data", async () => {
             url: "https://research.example.org/reports/clean-energy",
             snippet: "Solar and wind capacity increased during the year.",
             domain: "research.example.org",
+            sourceType: "general",
+            sourcePriority: 3,
             publishedDate: "2026-02-01"
         }],
         quality: {
@@ -273,4 +275,60 @@ test("keeps URLs with different path casing as separate sources", () => {
     }));
 
     assert.equal(deduplicateSearchResults([upper, lower]).length, 2);
+});
+
+
+test("classifies official, academic and general sources", () => {
+    const { classifySearchSource } = require("../../src/services/taskTools");
+
+    assert.deepEqual(classifySearchSource("www.gov.uk"), {
+        sourceType: "official",
+        sourcePriority: 1
+    });
+
+    assert.deepEqual(classifySearchSource("www.europa.eu"), {
+        sourceType: "official",
+        sourcePriority: 1
+    });
+
+    assert.deepEqual(classifySearchSource("university.edu"), {
+        sourceType: "academic",
+        sourcePriority: 2
+    });
+
+    assert.deepEqual(classifySearchSource("research.example.org"), {
+        sourceType: "general",
+        sourcePriority: 3
+    });
+});
+
+test("ranks official sources before academic and general sources", () => {
+    const { rankSearchResults } = require("../../src/services/taskTools");
+
+    const results = [
+        { title: "General", sourcePriority: 3 },
+        { title: "Academic", sourcePriority: 2 },
+        { title: "Official", sourcePriority: 1 }
+    ];
+
+    assert.deepEqual(
+        rankSearchResults(results).map(result => result.title),
+        ["Official", "Academic", "General"]
+    );
+});
+
+test("preserves original order within the same source priority", () => {
+    const { rankSearchResults } = require("../../src/services/taskTools");
+
+    const results = [
+        { title: "Official A", sourcePriority: 1 },
+        { title: "Official B", sourcePriority: 1 },
+        { title: "General A", sourcePriority: 3 },
+        { title: "General B", sourcePriority: 3 }
+    ];
+
+    assert.deepEqual(
+        rankSearchResults(results).map(result => result.title),
+        ["Official A", "Official B", "General A", "General B"]
+    );
 });

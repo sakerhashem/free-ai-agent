@@ -119,6 +119,66 @@ function isPublicSearchHostname(hostname) {
     return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(host);
 }
 
+
+function classifySearchSource(hostname) {
+    const host = hostname.toLowerCase().replace(/^www\./, "");
+
+    // Overheid en officiële internationale instellingen
+    const governmentDomains = [
+        "europa.eu",
+        "who.int",
+        "un.org",
+        "oecd.org",
+        "worldbank.org",
+        "imf.org"
+    ];
+
+    const officialGovernmentDomains = [
+        "gov.uk",
+        "gov.be",
+        "gouv.fr",
+        "canada.ca",
+        "europa.eu",
+        ...governmentDomains
+    ];
+
+    const isGovernment =
+        host.endsWith(".gov") ||
+        host.includes(".gov.") ||
+        officialGovernmentDomains.some(domain =>
+            host === domain || host.endsWith(`.${domain}`)
+        );
+
+    if (isGovernment) {
+        return { sourceType: "official", sourcePriority: 1 };
+    }
+
+    // Universiteiten en onderzoeksinstellingen
+    const isAcademic =
+        host.endsWith(".edu") ||
+        host.endsWith(".ac.uk") ||
+        host.endsWith(".edu.au") ||
+        host.endsWith(".edu.be") ||
+        host.endsWith(".ac.be");
+
+    if (isAcademic) {
+        return { sourceType: "academic", sourcePriority: 2 };
+    }
+
+    return { sourceType: "general", sourcePriority: 3 };
+}
+
+function rankSearchResults(results) {
+    return results
+        .map((result, index) => ({ result, index }))
+        .sort((a, b) =>
+            a.result.sourcePriority - b.result.sourcePriority ||
+            a.index - b.index
+        )
+        .map(item => item.result);
+}
+
+
 function normalizeTavilyResult(result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return null;
 
@@ -165,7 +225,8 @@ function normalizeTavilyResult(result) {
         title,
         url: url.toString(),
         snippet,
-        domain: url.hostname.toLowerCase()
+        domain: url.hostname.toLowerCase(),
+        ...classifySearchSource(url.hostname)
     };
 
     const publishedDate = typeof result.published_date === "string"
@@ -218,7 +279,7 @@ function createWebSearch({
             response = await requestGate.run(() => httpPost(TAVILY_SEARCH_URL, {
                 query,
                 search_depth: "basic",
-                max_results: limit,
+                max_results: 15,
                 include_answer: false,
                 include_raw_content: false,
                 include_images: false
@@ -246,7 +307,8 @@ function createWebSearch({
             .filter(Boolean);
 
         const uniqueResults = deduplicateSearchResults(normalizedResults);
-        const results = uniqueResults.slice(0, limit);
+        const rankedResults = rankSearchResults(uniqueResults);
+        const results = rankedResults.slice(0, limit);
 
         const rejectedResults = response.data.results.length - normalizedResults.length;
 
@@ -302,5 +364,7 @@ module.exports = {
     normalizeTavilyResult,
     analyzeText,
     deduplicateSearchResults,
-    isPublicSearchHostname
+    isPublicSearchHostname,
+    classifySearchSource,
+    rankSearchResults
 };
