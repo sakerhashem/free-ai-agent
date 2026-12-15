@@ -29,6 +29,7 @@ async function sendToModelRequest(model, messages, options = {}) {
     const maxTokens = Number.isInteger(options.maxTokens) && options.maxTokens > 0
         ? options.maxTokens
         : 1000;
+    const withMetadata = options.includeResponseMetadata === true;
 
     // Gemini
     if (provider === "Gemini") {
@@ -65,7 +66,10 @@ async function sendToModelRequest(model, messages, options = {}) {
             throw new Error("Gemini returned an empty response");
         }
 
-        return content.trim();
+        const text = content.trim();
+        return withMetadata
+            ? { text, finishReason: response.data.candidates?.[0]?.finishReason || null }
+            : text;
     }
 
     // OpenAI-compatible providers
@@ -130,7 +134,10 @@ async function sendToModelRequest(model, messages, options = {}) {
         );
     }
 
-    return content.trim();
+    const text = content.trim();
+    return withMetadata
+        ? { text, finishReason: response.data.choices?.[0]?.finish_reason || null }
+        : text;
 }
 
 async function sendToModel(model, messages, options = {}) {

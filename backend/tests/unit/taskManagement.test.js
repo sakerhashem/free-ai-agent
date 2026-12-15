@@ -172,6 +172,25 @@ test("retries an execution_failed task preserving completed step outputs", async
     assert.equal(result.task.result, null);
 });
 
+test("report retry preserves all completed research outputs without resetting them", async () => {
+    const storedResult = { previous: "report provider timed out" };
+    const completedSteps = Array.from({ length: 14 }, (_, index) => baseStep({
+        id: `step-${index + 1}`,
+        stepNumber: index + 1,
+        status: "completed",
+        attempts: 1,
+        output: { query: `stored query ${index + 1}`, results: [{ title: "Stored", snippet: "Persisted result" }] },
+        completedAt: new Date()
+    }));
+    const db = makeDb(baseTask({ status: "execution_failed", attempts: 1, result: storedResult }), completedSteps);
+    const retried = await createAgentTaskService({ prismaClient: db, loggerInstance: silentLogger }).retryAgentTask("task-1");
+    assert.equal(retried.kind, "retried");
+    assert.equal(retried.task.steps.length, 14);
+    assert.ok(retried.task.steps.every(step => step.status === "completed" && step.attempts === 1));
+    assert.deepEqual(retried.task.steps.map(step => step.output), completedSteps.map(step => step.output));
+    assert.deepEqual(retried.task.result, storedResult);
+});
+
 test("does not retry a completed task", async () => {
     const db = makeDb(baseTask({ status: "completed", result: { summary: "done" } }), [
         baseStep({ status: "completed", output: { x: 1 } })

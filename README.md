@@ -276,6 +276,8 @@ The existing Express process can optionally host the same worker service. Set `E
 
 Configure `TASK_WORKER_POLL_INTERVAL_MS`, `TASK_WORKER_CONCURRENCY`, `TASK_WORKER_LEASE_DURATION_MS`, `TASK_WORKER_SHUTDOWN_TIMEOUT_MS`, and `TASK_WORKER_RETRY_BACKOFF_BASE_MS` to tune polling, bounded concurrency, leases, shutdown grace, and retry delay. Defaults and bounds are documented in `backend/.env.example` and enforced by the worker.
 
+Final task report generation uses `TASK_REPORT_MAX_OUTPUT_TOKENS` (default 4096, capped at 4096) to allow larger structured JSON responses. If a response is truncated or invalid, the report service makes exactly one repair request using the same persisted step evidence. Provider failures still follow the existing task retry policy.
+
 For a single free Render Web Service, set `ENABLE_EMBEDDED_WORKER=true` in that service's environment and keep the existing `DATABASE_URL` and provider API-key variables configured there. Leave the flag unset or `false` locally. The repository has no Render Blueprint configuration. If you use a separate Render **Background Worker** instead, keep `ENABLE_EMBEDDED_WORKER=false` on the web service and set its start command to `npm run worker` with the same database and provider environment variables.
 
 ## Security

@@ -37,6 +37,8 @@ test("creates a structured report only from completed stored step outputs", asyn
     assert.doesNotThrow(() => validateAgentMessages(messages));
     assert.ok(messages.every(message => message.role === "user" && typeof message.content === "string" && message.content.trim()));
     assert.equal(typeof modelOptions.systemInstruction, "string");
+    assert.equal(modelOptions.maxTokens, 4096);
+    assert.equal(modelOptions.includeResponseMetadata, true);
     assert.equal(report.format, "task-final-report-v1");
     assert.equal(report.provider, "groq");
     assert.equal(report.summary, "The stored result describes one option.");
@@ -44,6 +46,134 @@ test("creates a structured report only from completed stored step outputs", asyn
     assert.deepEqual(report.missingInformation, []);
     assert.equal(report.generatedAt, "2026-01-02T03:04:05.000Z");
 });
+
+test("accepts JSON inside a markdown code fence", async () => {
+    const report = createTaskReportService({
+        summarize: async () => ({ answer: ["```json", JSON.stringify({
+            summary: "Stored research results indicate a measurable difference.", findings: ["Source reports a measurable difference."],
+            comparisons: [], conclusions: [], missingInformation: []
+        }), "```"].join("\n") })
+    });
+    const result = await report(task, [{ stepNumber: 1, status: "completed", output: { finding: "Evidence" } }]);
+    assert.equal(result.findings.length, 1);
+});
+
+test("repairs invalid JSON exactly once with the same stored evidence and schema", async () => {
+    const calls = [];
+    const expected = {
+        summary: "Stored research results identify a useful evidence based finding.",
+        findings: ["The stored source describes an evidence based finding."],
+        comparisons: [], conclusions: [], missingInformation: []
+    };
+    const createReport = createTaskReportService({ summarize: async (messages, options) => {
+        calls.push({ messages, options });
+        return calls.length === 1
+            ? { answer: "{ truncated private response" }
+            : { answer: JSON.stringify(expected), provider: "Groq", model: "repair-model" };
+    } });
+    const storedSteps = [{ stepNumber: 1, status: "completed", toolName: "analyze_text", output: { analysis: "Private research evidence" } }];
+    const report = await createReport(task, storedSteps);
+    assert.equal(calls.length, 2);
+    assert.strictEqual(calls[0].messages, calls[1].messages);
+    assert.match(calls[1].options.systemInstruction, /previous response could not be accepted/i);
+    assert.equal(report.provider, "Groq");
+    assert.equal(report.model, "repair-model");
+});
+
+test("rejects invalid output after the single repair and logs no evidence or model response", async () => {
+    const logs = [];
+    let calls = 0;
+    const createReport = createTaskReportService({
+        summarize: async () => ({ answer: ++calls === 1 ? "private response one" : "private response two" }),
+        loggerInstance: { error: (...args) => logs.push(args) }
+    });
+    await assert.rejects(createReport({ id: "private-task", ...task }, [
+        { stepNumber: 1, status: "completed", output: { finding: "private evidence" } }
+    ]), error => error.errorCategory === "permanent" && error.service === "task_report_output");
+    assert.equal(calls, 2);
+    assert.equal(JSON.stringify(logs).includes("private response"), false);
+    assert.equal(JSON.stringify(logs).includes("private evidence"), false);
+});
+
+test("repairs a provider-reported truncated response", async () => {
+    let calls = 0;
+    const createReport = createTaskReportService({ summarize: async () => {
+        calls += 1;
+        return calls === 1
+            ? { answer: JSON.stringify({ summary: "First response was complete enough to parse." }), finishReason: "length" }
+            : { answer: JSON.stringify({ summary: "Stored research evidence supports a clear finding.", findings: ["Evidence supports a clear finding."], comparisons: [], conclusions: [], missingInformation: [] }) };
+    } });
+    const result = await createReport(task, [{ stepNumber: 1, status: "completed", output: { evidence: "stored" } }]);
+    assert.equal(calls, 2);
+    assert.match(result.summary, /Stored research/);
+});
+
+test("rejects empty or superficial reports and repairs them once", async () => {
+    let calls = 0;
+    const createReport = createTaskReportService({ summarize: async () => {
+        calls += 1;
+        return { answer: JSON.stringify(calls === 1
+            ? { summary: "Done.", findings: [], comparisons: [], conclusions: [], missingInformation: [] }
+            : { summary: "Evidence review shows a result from stored research.", findings: ["Stored evidence contains a result."], comparisons: [], conclusions: [], missingInformation: [] }) };
+    } });
+    const result = await createReport(task, [{ stepNumber: 1, status: "completed", output: { evidence: "persisted" } }]);
+    assert.equal(calls, 2);
+    assert.equal(result.findings.length, 1);
+});
+
+
+test("discloses missing platform coverage based on distinct research targets", async () => {
+    const requestedTask = {
+        title: "Compare five platforms",
+        description: "Research five different platforms"
+    };
+
+    const platforms = [
+        "eBay",
+        "Leboncoin",
+        "eBay Kleinanzeigen",
+        "Facebook Marketplace"
+    ];
+
+    const aspects = [
+        "Selling Process",
+        "Seller Fees",
+        "Advantages & Disadvantages"
+    ];
+
+    const steps = platforms.flatMap(platform =>
+        aspects.map(aspect => ({
+            status: "completed",
+            toolName: "web_search",
+            title: `${platform} ${aspect}`,
+            output: {
+                query: `Research ${platform} ${aspect}`,
+                results: [{ title: "Source", snippet: "Stored evidence" }]
+            }
+        }))
+    );
+
+    const createReport = createTaskReportService({
+        summarize: async () => ({
+            answer: JSON.stringify({
+                summary: "Four researched platforms contain evidence suitable for comparison.",
+                findings: ["The stored sources describe four researched platforms."],
+                comparisons: ["The available evidence supports comparison of the four platforms."],
+                conclusions: [],
+                missingInformation: []
+            })
+        })
+    });
+
+    const result = await createReport(requestedTask, steps);
+
+    assert.equal(steps.length, 12);
+    assert.match(
+        result.missingInformation.join(" "),
+        /requested 5 distinct research targets.*only 4 distinct targets/i
+    );
+});
+
 
 test("rejects missing outputs before report generation", async () => {
     let calls = 0;
@@ -55,7 +185,7 @@ test("rejects missing outputs before report generation", async () => {
     ]), error => error.errorCategory === "permanent" && error.service === "task_report_output");
     assert.equal(calls, 0);
     assert.throws(() => parseReport("not json"), /not valid JSON/);
-    assert.throws(() => parseReport(JSON.stringify({ summary: "ok", findings: "not a list" })), /findings/);
+    assert.throws(() => parseReport(JSON.stringify({ summary: "This report summarizes stored evidence.", findings: "not a list" })), /findings/);
 });
 
 test("classifies invalid generated report output as permanent without logging report contents", async () => {
@@ -78,6 +208,14 @@ test("propagates provider failures so the execution retry path can resume", asyn
     await assert.rejects(createReport(task, [
         { stepNumber: 1, status: "completed", output: { finding: "stored" } }
     ]), error => error === providerError);
+});
+
+test("does not consume the JSON repair attempt for provider errors", async () => {
+    const providerError = Object.assign(new Error("rate limited"), { status: 429, errorCategory: "rate_limited", retryAfterMs: 2000 });
+    let calls = 0;
+    const createReport = createTaskReportService({ summarize: async () => { calls += 1; throw providerError; } });
+    await assert.rejects(createReport(task, [{ stepNumber: 1, status: "completed", output: { evidence: "stored" } }]), error => error === providerError && error.errorCategory === "rate_limited");
+    assert.equal(calls, 1);
 });
 
 test("keeps every AI message within existing validation limits for large persisted evidence", () => {

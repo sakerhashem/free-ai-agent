@@ -20,14 +20,25 @@ function hasUsableStepOutput(output, toolName) {
     return Object.values(output).some(value => hasUsableStepOutput(value));
 }
 
-function isValidFinalReport(report, steps) {
+function hasSubstantiveResearchContent(report, task) {
+    const taskText = `${task?.title || ""} ${task?.description || ""}`;
+    const isResearchTask = /\b(research|compare|comparison|analy[sz]e|onderzoek|vergelijk|platform|provider)\b/i.test(taskText);
+    if (!isResearchTask) return true;
+    const substantive = [...(report?.findings || []), ...(report?.comparisons || [])]
+        .some(value => typeof value === "string" && value.trim().length >= 18 &&
+            value.trim().split(/\s+/).length >= 4 &&
+            !/^(?:n\/?a|no findings|no comparisons|insufficient evidence|not available)[.! ]*$/i.test(value.trim()));
+    return substantive;
+}
+
+function isValidFinalReport(report, steps, task) {
     if (!Array.isArray(steps) || steps.length === 0 ||
         report?.format !== "task-final-report-v1" ||
         typeof report.summary !== "string" || !report.summary.trim() ||
         !Array.isArray(report.stepResults) || report.stepResults.length !== steps.length ||
         !["findings", "comparisons", "conclusions", "missingInformation"].every(field =>
             Array.isArray(report[field]) && report[field].every(item => typeof item === "string")
-        )) {
+        ) || !hasSubstantiveResearchContent(report, task)) {
         return false;
     }
 
@@ -54,10 +65,10 @@ function getCompletedTaskIntegrityError(task) {
     if (missingOutput) {
         return `Completed task contains no usable output for step ${missingOutput.stepNumber}.`;
     }
-    if (!isValidFinalReport(task.result, task.steps)) {
+    if (!isValidFinalReport(task.result, task.steps, task)) {
         return "Completed task is missing a valid final report for all executed steps.";
     }
     return null;
 }
 
-module.exports = { hasUsableStepOutput, isValidFinalReport, getCompletedTaskIntegrityError };
+module.exports = { hasUsableStepOutput, hasSubstantiveResearchContent, isValidFinalReport, getCompletedTaskIntegrityError };
