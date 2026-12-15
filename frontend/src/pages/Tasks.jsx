@@ -414,7 +414,7 @@ function Tasks() {
                                                 Bewerken
                                             </button>
                                         )}
-                                        {ACTIVE_STATUSES.includes(displayedTask.status) && (
+                                        {ACTIVE_STATUSES.has(displayedTask.status) && (
                                             <button
                                                 className="task-action-button task-action-cancel"
                                                 type="button"
