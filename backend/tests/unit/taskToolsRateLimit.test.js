@@ -41,7 +41,12 @@ test("web_search calls Tavily and returns normalized source data", async () => {
             snippet: "Solar and wind capacity increased during the year.",
             domain: "research.example.org",
             publishedDate: "2026-02-01"
-        }]
+        }],
+        quality: {
+            validSources: 1,
+            rejectedResults: 0,
+            duplicatesRemoved: 0
+        }
     });
 });
 
@@ -51,6 +56,7 @@ test("returns several valid results and enforces the result and field limits", a
         requestGate: { run: operation => operation() },
         httpPost: async () => ({ data: { results: Array.from({ length: 8 }, (_, index) => tavilyResult({
             title: `Title ${index} ${"é".repeat(300)}`,
+            url: `https://research.example.org/reports/clean-energy-${index}`,
             content: `${"évidence ".repeat(100)}<b>fresh</b>\nresult`,
             published_date: "2026-02-01"
         })) } })
@@ -76,7 +82,12 @@ test("returns an empty result list for a valid no-results response", async () =>
     assert.deepEqual(await webSearch({ query: "no matching documents" }), {
         source: "Tavily Search",
         query: "no matching documents",
-        results: []
+        results: [],
+        quality: {
+            validSources: 0,
+            rejectedResults: 0,
+            duplicatesRemoved: 0
+        }
     });
 });
 
@@ -209,4 +220,57 @@ test("validates only bounded, non-empty search input", () => {
     assert.throws(() => validateSearchInput({ query: "" }), /cannot be empty/);
     assert.throws(() => validateSearchInput({ query: "   \n\t " }), /cannot be empty/);
     assert.throws(() => validateSearchInput({ query: "x", limit: 6 }), /1 to 5/);
+});
+
+test("rejects localhost and private IP addresses", async () => {
+    const { normalizeTavilyResult } = require("../../src/services/taskTools");
+
+    for (const url of [
+        "http://localhost/test",
+        "http://127.0.0.1/test",
+        "http://192.168.1.10/test",
+        "http://10.0.0.1/test",
+        "http://172.16.0.1/test"
+    ]) {
+        assert.equal(normalizeTavilyResult(tavilyResult({ url })), null);
+    }
+});
+
+test("rejects incomplete URLs and low-quality source content", async () => {
+    const { normalizeTavilyResult } = require("../../src/services/taskTools");
+
+    for (const result of [
+        tavilyResult({ url: "https://www/" }),
+        tavilyResult({ url: "https://example.org/..." }),
+        tavilyResult({ title: "Untitled" }),
+        tavilyResult({ content: "No information." })
+    ]) {
+        assert.equal(normalizeTavilyResult(result), null);
+    }
+});
+
+test("removes duplicate URLs while ignoring fragments and trailing slashes", async () => {
+    const { deduplicateSearchResults, normalizeTavilyResult } = require("../../src/services/taskTools");
+
+    const first = normalizeTavilyResult(tavilyResult());
+    const duplicate = normalizeTavilyResult(tavilyResult({
+        url: "https://research.example.org/reports/clean-energy/#section"
+    }));
+
+    assert.equal(deduplicateSearchResults([first, duplicate]).length, 1);
+});
+
+test("keeps URLs with different path casing as separate sources", () => {
+    const { deduplicateSearchResults, normalizeTavilyResult } =
+        require("../../src/services/taskTools");
+
+    const upper = normalizeTavilyResult(tavilyResult({
+        url: "https://research.example.org/Reports"
+    }));
+
+    const lower = normalizeTavilyResult(tavilyResult({
+        url: "https://research.example.org/reports"
+    }));
+
+    assert.equal(deduplicateSearchResults([upper, lower]).length, 2);
 });

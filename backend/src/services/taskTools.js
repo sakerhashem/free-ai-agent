@@ -75,20 +75,91 @@ function normalizeText(value, maxLength) {
         .slice(0, maxLength);
 }
 
+function isPublicSearchHostname(hostname) {
+    const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+
+    if (
+        !host ||
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal")
+    ) return false;
+
+    const net = require("node:net");
+    const ipVersion = net.isIP(host);
+
+    if (ipVersion === 4) {
+        const parts = host.split(".").map(Number);
+        const [a, b] = parts;
+
+        return !(
+            a === 0 || a === 10 || a === 127 ||
+            a >= 224 ||
+            (a === 100 && b >= 64 && b <= 127) ||
+            (a === 169 && b === 254) ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) ||
+            (a === 192 && b === 0) ||
+            (a === 198 && (b === 18 || b === 19))
+        );
+    }
+
+    if (ipVersion === 6) {
+        return !(
+            host === "::" ||
+            host === "::1" ||
+            host.startsWith("fc") ||
+            host.startsWith("fd") ||
+            /^fe[89ab]/.test(host) ||
+            host.startsWith("2001:db8:")
+        );
+    }
+
+    return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(host);
+}
+
 function normalizeTavilyResult(result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return null;
 
-    const title = typeof result.title === "string" ? normalizeText(result.title, MAX_TITLE_LENGTH) : "";
-    const snippet = typeof result.content === "string" ? normalizeText(result.content, MAX_SNIPPET_LENGTH) : "";
-    if (!title || !snippet || typeof result.url !== "string" || result.url.length > MAX_URL_LENGTH) return null;
+    const title = typeof result.title === "string"
+        ? normalizeText(result.title, MAX_TITLE_LENGTH)
+        : "";
+
+    const snippet = typeof result.content === "string"
+        ? normalizeText(result.content, MAX_SNIPPET_LENGTH)
+        : "";
+
+    if (
+        !title ||
+        title.length < 5 ||
+        /^(untitled|no title|search result|unknown)$/i.test(title) ||
+        !snippet ||
+        snippet.length < 25 ||
+        snippet.split(/\s+/).length < 4 ||
+        typeof result.url !== "string" ||
+        !result.url.trim() ||
+        result.url.length > MAX_URL_LENGTH
+    ) return null;
 
     let url;
+
     try {
-        url = new URL(result.url);
+        url = new URL(result.url.trim());
     } catch {
         return null;
     }
-    if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) return null;
+
+    if (
+        !["http:", "https:"].includes(url.protocol) ||
+        /(?:\/\.\.\.?|\/…|\.{3}$|…$)/.test(url.pathname) ||
+        !url.hostname ||
+        url.username ||
+        url.password ||
+        !isPublicSearchHostname(url.hostname)
+    ) return null;
+
+    url.hash = "";
 
     const normalized = {
         title,
@@ -96,11 +167,34 @@ function normalizeTavilyResult(result) {
         snippet,
         domain: url.hostname.toLowerCase()
     };
+
     const publishedDate = typeof result.published_date === "string"
         ? normalizeText(result.published_date, 40)
         : "";
+
     if (publishedDate) normalized.publishedDate = publishedDate;
+
     return normalized;
+}
+
+function deduplicateSearchResults(results) {
+    const unique = new Map();
+
+    for (const result of results) {
+        const parsedUrl = new URL(result.url);
+        parsedUrl.hash = "";
+        parsedUrl.pathname = parsedUrl.pathname.replace(/\/+$/, "");
+
+        const key = parsedUrl.toString();
+
+        const existing = unique.get(key);
+
+        if (!existing || result.snippet.length > existing.snippet.length) {
+            unique.set(key, result);
+        }
+    }
+
+    return [...unique.values()];
 }
 
 function createWebSearch({
@@ -147,14 +241,24 @@ function createWebSearch({
             throw error;
         }
 
-        const results = response.data.results
-            .slice(0, limit)
+        const normalizedResults = response.data.results
             .map(normalizeTavilyResult)
             .filter(Boolean);
+
+        const uniqueResults = deduplicateSearchResults(normalizedResults);
+        const results = uniqueResults.slice(0, limit);
+
+        const rejectedResults = response.data.results.length - normalizedResults.length;
+
         return {
             source: "Tavily Search",
             query,
-            results
+            results,
+            quality: {
+                validSources: results.length,
+                rejectedResults,
+                duplicatesRemoved: normalizedResults.length - uniqueResults.length
+            }
         };
     };
 }
@@ -196,5 +300,7 @@ module.exports = {
     webSearch,
     createWebSearch,
     normalizeTavilyResult,
-    analyzeText
+    analyzeText,
+    deduplicateSearchResults,
+    isPublicSearchHostname
 };
