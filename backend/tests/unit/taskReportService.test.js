@@ -1,8 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createTaskReportService, parseReport, buildEvidenceMessages } = require("../../src/services/taskReportService");
 const validateAgentMessages = require("../../src/services/validateAgentMessages");
 const { runModelFallback } = require("../../src/services/aiAgent");
+const {
+    createTaskReportService,
+    parseReport,
+    buildEvidenceMessages,
+    validateReportSources,
+    normalizeSourceUrl
+} = require("../../src/services/taskReportService");
 
 const task = { title: "Compare insulation options", description: "Research stored results only" };
 
@@ -298,4 +304,145 @@ test("provider fallback receives the same valid report message structure", async
     assert.strictEqual(references[0], messages);
     assert.strictEqual(references[1], messages);
     assert.doesNotThrow(() => validateAgentMessages(references[1]));
+});
+
+test("normalizes source URLs without changing case-sensitive paths", () => {
+    assert.equal(
+        normalizeSourceUrl("https://example.test/Study/#section"),
+        "https://example.test/Study"
+    );
+
+    assert.notEqual(
+        normalizeSourceUrl("https://example.test/Study"),
+        normalizeSourceUrl("https://example.test/study")
+    );
+});
+
+test("rejects report URLs that are absent from stored web search evidence", () => {
+    const report = {
+        summary: "The research identifies an important result.",
+        findings: ["See https://fake-source.test/report"],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: []
+    };
+
+    const steps = [{
+        toolName: "web_search",
+        output: {
+            results: [{
+                title: "Real source",
+                url: "https://example.test/report"
+            }]
+        }
+    }];
+
+    assert.throws(
+        () => validateReportSources(report, steps),
+        /URL that is not present/
+    );
+});
+
+test("accepts exact stored source URLs and ignores URL fragments", () => {
+    const report = {
+        summary: "The research identifies an important result.",
+        findings: ["Source: https://example.test/report#details"],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: []
+    };
+
+    const steps = [{
+        toolName: "web_search",
+        output: {
+            results: [{
+                title: "Real source",
+                url: "https://example.test/report"
+            }]
+        }
+    }];
+
+    assert.doesNotThrow(() => validateReportSources(report, steps));
+});
+
+test("repairs a report containing an unverified source URL", async () => {
+    let calls = 0;
+
+    const createReport = createTaskReportService({
+        summarize: async () => {
+            calls++;
+
+            return {
+                answer: JSON.stringify({
+                    summary: "The research identifies an important result.",
+                    findings: [
+                        calls === 1
+                            ? "Source: https://fake-source.test/report"
+                            : "Source: https://example.test/report"
+                    ],
+                    comparisons: [],
+                    conclusions: [],
+                    missingInformation: []
+                })
+            };
+        }
+    });
+
+    const result = await createReport(task, [{
+        stepNumber: 1,
+        status: "completed",
+        title: "Research source",
+        toolName: "web_search",
+        output: {
+            results: [{
+                title: "Stored source",
+                url: "https://example.test/report",
+                snippet: "Stored evidence"
+            }]
+        }
+    }]);
+
+    assert.equal(calls, 2);
+    assert.match(result.findings[0], /example\.test/);
+});
+
+test("rejects an unverified source URL after the repair attempt", async () => {
+    let calls = 0;
+
+    const createReport = createTaskReportService({
+        summarize: async () => {
+            calls++;
+
+            return {
+                answer: JSON.stringify({
+                    summary: "The research identifies an important result.",
+                    findings: ["Source: https://fake-source.test/report"],
+                    comparisons: [],
+                    conclusions: [],
+                    missingInformation: []
+                })
+            };
+        }
+    });
+
+    await assert.rejects(
+        createReport(task, [{
+            stepNumber: 1,
+            status: "completed",
+            title: "Research source",
+            toolName: "web_search",
+            output: {
+                results: [{
+                    title: "Stored source",
+                    url: "https://example.test/report",
+                    snippet: "Stored evidence"
+                }]
+            }
+        }]),
+        error =>
+            error.errorCategory === "permanent" &&
+            error.service === "task_report_output"
+    );
+
+    assert.equal(calls, 2);
 });
