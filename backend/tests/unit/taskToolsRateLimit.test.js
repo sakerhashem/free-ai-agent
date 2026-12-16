@@ -336,6 +336,17 @@ test("classifies official Vinted, eBay and Catawiki domains", () => {
     }
 });
 
+test("classifies the official 2dehands domain", () => {
+    const { classifySearchSource, getOfficialCommercialPlatform } =
+        require("../../src/services/taskTools");
+
+    assert.deepEqual(classifySearchSource("www.2dehands.be"), {
+        sourceType: "official",
+        sourcePriority: 1
+    });
+    assert.equal(getOfficialCommercialPlatform("www.2dehands.be"), "twoDehands");
+});
+
 test("rejects lookalike and spoof commercial domains", () => {
     const { classifySearchSource, getOfficialCommercialPlatform } =
         require("../../src/services/taskTools");

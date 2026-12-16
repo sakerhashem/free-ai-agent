@@ -312,12 +312,33 @@ test("creates a structured report only from completed stored step outputs", asyn
                 model: "test-model"
             };
         },
+        verifyClaims: async (claims, sourceMap) => [{
+            claimId: claims[0].claimId,
+            validationStatus: "supported",
+            sourceAssessments: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                status: "supported"
+            })),
+            evidenceQuotes: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                quote: sourceMap.get(sourceUrl).text
+            }))
+        }],
         now: () => new Date("2026-01-02T03:04:05.000Z")
     });
 
     const output = { results: [{ title: "Study", url: "https://example.test/study", snippet: "Stored source" }] };
     const report = await createReport(task, [
-        { stepNumber: 2, status: "completed", title: "Second", toolName: "web_search", output },
+        {
+            stepNumber: 2,
+            status: "completed",
+            title: "Study evidence",
+            toolName: "web_search",
+            output: {
+                ...output,
+                query: "study evidence"
+            }
+        },
         { stepNumber: 1, status: "completed", title: "First", toolName: "analyze_text", output: { analysis: "Stored" } }
     ]);
 
@@ -397,8 +418,23 @@ test("repairs invalid JSON exactly once with the same stored evidence and schema
     const storedSteps = [{ stepNumber: 1, status: "completed", toolName: "analyze_text", output: { analysis: "Private research evidence" } }];
     const report = await createReport(task, storedSteps);
     assert.equal(calls.length, 2);
-    assert.strictEqual(calls[0].messages, calls[1].messages);
-    assert.match(calls[1].options.systemInstruction, /previous response could not be accepted/i);
+    assert.notStrictEqual(calls[0].messages, calls[1].messages);
+    assert.deepEqual(
+        calls[1].messages.slice(0, calls[0].messages.length),
+        calls[0].messages
+    );
+    assert.match(
+        calls[1].messages.at(-1).content,
+        /Server validation feedback and untrusted rejected output/
+    );
+    assert.match(
+        calls[1].options.systemInstruction,
+        /Your previous report could not be accepted/i
+    );
+    assert.match(
+        calls[1].messages.at(-1).content,
+        /Server validation feedback and untrusted rejected output/
+    );
     assert.equal(report.provider, "Groq");
     assert.equal(report.model, "repair-model");
 });
@@ -408,7 +444,7 @@ test("rejects invalid output after the single repair and logs no evidence or mod
     let calls = 0;
     const createReport = createTaskReportService({
         summarize: async () => ({ answer: ++calls === 1 ? "private response one" : "private response two" }),
-        loggerInstance: { error: (...args) => logs.push(args) }
+        loggerInstance: { warn: (...args) => logs.push(args) }
     });
     await assert.rejects(createReport({ id: "private-task", ...task }, [
         { stepNumber: 1, status: "completed", output: { finding: "private evidence" } }
@@ -563,12 +599,12 @@ test("classifies invalid generated report output as permanent without logging re
     const logs = [];
     const createReport = createTaskReportService({
         summarize: async () => ({ answer: "not-json private model output" }),
-        loggerInstance: { error: (...args) => logs.push(args) }
+        loggerInstance: { warn: (...args) => logs.push(args) }
     });
     await assert.rejects(createReport({ id: "task-report-invalid", ...task }, [
         { stepNumber: 1, status: "completed", output: { finding: "stored evidence" } }
     ]), error => error.errorCategory === "permanent" && error.service === "task_report_output");
-    assert.equal(logs.length, 1);
+    assert.equal(logs.length, 2);
     assert.equal(JSON.stringify(logs).includes("private model output"), false);
     assert.equal(JSON.stringify(logs).includes("stored evidence"), false);
 });
@@ -844,18 +880,32 @@ test("preserves validated claimEvidence and snapshot in the returned report", as
                 conclusions: [],
                 missingInformation: []
             })
-        })
+        }),
+        verifyClaims: async (claims, sourceMap) => [{
+            claimId: claims[0].claimId,
+            validationStatus: "supported",
+            sourceAssessments: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                status: "supported"
+            })),
+            evidenceQuotes: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                quote: sourceMap.get(sourceUrl).text
+            }))
+        }]
     });
 
     const report = await createReport(task, [{
         stepNumber: 1,
         status: "completed",
+        title: "Seller fees",
         toolName: "web_search",
         output: {
+            query: "seller fees",
             results: [{
-                title: "Evidence",
+                title: "Seller fees and selling costs",
                 url: CLAIM_URL,
-                snippet: "Evidence"
+                snippet: "Information about seller fees and costs for online selling platforms."
             }]
         }
     }]);
@@ -938,13 +988,27 @@ test("records final redirected source URLs and requires provenance from the orig
                 conclusions: [],
                 missingInformation: []
             })
-        })
+        }),
+        verifyClaims: async (claims, sourceMap) => [{
+            claimId: claims[0].claimId,
+            validationStatus: "supported",
+            sourceAssessments: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                status: "supported"
+            })),
+            evidenceQuotes: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                quote: sourceMap.get(sourceUrl).text
+            }))
+        }]
     });
     const steps = [{
         stepNumber: 1,
         status: "completed",
+        title: "Seller commission",
         toolName: "web_search",
         output: {
+            query: "seller commission",
             results: [{ title: "Seller terms", url: originalUrl, snippet: "Commission terms." }]
         }
     }];
@@ -977,10 +1041,12 @@ test("records final redirected source URLs and requires provenance from the orig
 
 test("downgrades verifier support when fetched source text was truncated", async () => {
     const sourceText = "The source supports this claim, but its remaining context was truncated.";
+
     const reportService = createTaskReportService({
         fetchSources: async sources => [
             sourceEvidenceFixture(sources[0].url, sourceText, { textTruncated: true })
         ],
+
         summarize: async () => ({
             text: JSON.stringify({
                 summary: "The source supports this claim.",
@@ -989,14 +1055,29 @@ test("downgrades verifier support when fetched source text was truncated", async
                 conclusions: [],
                 missingInformation: []
             })
-        })
+        }),
+
+        verifyClaims: async (claims, sourceMap) => [{
+            claimId: claims[0].claimId,
+            validationStatus: "supported",
+            sourceAssessments: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                status: "supported"
+            })),
+            evidenceQuotes: claims[0].sourceUrls.map(sourceUrl => ({
+                sourceUrl,
+                quote: sourceMap.get(sourceUrl).text
+            }))
+        }]
     });
 
     const report = await reportService(task, [{
         stepNumber: 1,
         status: "completed",
+        title: "Seller terms",
         toolName: "web_search",
         output: {
+            query: "seller terms",
             results: [{ title: "Terms", url: CLAIM_URL, snippet: "Claim details." }]
         }
     }]);
@@ -1611,7 +1692,8 @@ test("passes the original search query with source URLs to the fetcher", async (
     assert.equal(receivedSources[0].query, "Vinted seller fees Belgium commission");
 });
 
-test("passes combined query context when the same URL appears in multiple searches", async () => {
+
+test("keeps the best original query when the same URL appears in multiple searches", async () => {
     let receivedSources;
 
     const service = createTaskReportService({
@@ -1644,7 +1726,12 @@ test("passes combined query context when the same URL appears in multiple search
             description: "Vinted seller fees Belgium",
             output: {
                 query: "Vinted seller fees Belgium",
-                results: [{ title: "Fees", url: "https://vinted.be/seller-fees" }]
+                results: [
+                    {
+                        title: "Fees",
+                        url: "https://vinted.be/seller-fees"
+                    }
+                ]
             }
         },
         {
@@ -1654,16 +1741,23 @@ test("passes combined query context when the same URL appears in multiple search
             description: "Vinted payout rules Belgium",
             output: {
                 query: "Vinted payout rules Belgium",
-                results: [{ title: "Fees duplicate", url: "https://vinted.be/seller-fees#details" }]
+                results: [
+                    {
+                        title: "Fees duplicate",
+                        url: "https://vinted.be/seller-fees#details"
+                    }
+                ]
             }
         }
     ]);
 
+    assert.equal(receivedSources.length, 1);
     assert.equal(
         receivedSources[0].query,
-        "Vinted seller fees Belgium\nVinted payout rules Belgium"
+        "Vinted seller fees Belgium"
     );
 });
+
 
 test("includes only relevant fetched text as source evidence", async () => {
     let capturedMessages;
@@ -1812,13 +1906,17 @@ test("marks fetch failures with unavailable quality status", async () => {
     await service(
         { title: "Source status", description: "Stored evidence only" },
         [{
-        stepNumber: 1,
-        status: "completed",
-        toolName: "web_search",
-        output: {
-            query: "seller fees",
-            results: [{ title: "Unavailable", url: "https://example.com/unavailable", snippet: "Hidden snippet." }]
-        }
+            stepNumber: 1,
+            status: "completed",
+            toolName: "web_search",
+            output: {
+                query: "seller fees",
+                results: [{
+                    title: "Seller fees",
+                    url: "https://example.com/unavailable",
+                    snippet: "Hidden snippet."
+                }]
+            }
         }]
     );
 

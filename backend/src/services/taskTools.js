@@ -64,7 +64,8 @@ const OFFICIAL_COMMERCIAL_DOMAINS = Object.freeze({
         "ebay.com.br",
         "ebay.com.mx"
     ]),
-    catawiki: Object.freeze(["catawiki.com"])
+    catawiki: Object.freeze(["catawiki.com"]),
+    twoDehands: Object.freeze(["2dehands.be"])
 });
 
 const OFFICIAL_COMMERCIAL_DOMAIN_LOOKUP = new Map(

@@ -436,6 +436,7 @@ async function fetchSourceEvidence(sources = []) {
 }
 
 module.exports = {
+    MAX_SOURCES,
     fetchSourceEvidence,
     extractText,
     validateFetchUrl,

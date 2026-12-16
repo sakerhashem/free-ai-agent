@@ -64,8 +64,31 @@ function buildClaimMissingInformation(claimEvidence) {
 }
 
 function isGeneratedCoverageGapNote(value) {
-    return typeof value === "string" &&
-        /^Coverage gap: requested \d+ research targets; stored web search evidence contains \d+\.$/.test(value);
+    if (
+        typeof value !== "string" ||
+        !value.startsWith("Coverage gap: ") ||
+        !value.endsWith(".")
+    ) {
+        return false;
+    }
+
+    let body = value.slice("Coverage gap: ".length, -1);
+
+    const coverageMatch = body.match(
+        /^requested \d+ research targets; stored web search evidence contains \d+(?:; |$)/
+    );
+
+    if (coverageMatch) {
+        body = body.slice(coverageMatch[0].length);
+    }
+
+    if (!body) {
+        return Boolean(coverageMatch);
+    }
+
+    return body.split("; ").every(entry =>
+        /^(?:no relevant retrieved source|no official retrieved source) for "[\p{L}\p{N} &()'-]{1,80}"$/u.test(entry)
+    );
 }
 
 function normalizedEvidenceText(value) {
@@ -514,5 +537,6 @@ module.exports = {
     hasValidClaimEvidenceStructure,
     claimEvidenceUrlsMatchSteps,
     isValidFinalReport,
+    isGeneratedCoverageGapNote,
     getCompletedTaskIntegrityError
 };

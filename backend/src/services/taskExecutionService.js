@@ -825,7 +825,14 @@ function createTaskExecutionService({
                 completedStepCount: Array.isArray(task?.steps)
                     ? task.steps.filter(step => step.status === "completed").length
                     : 0,
-                error
+                ...(executionStage === "report_generation"
+                    ? {
+                        validationStage: error?.validationStage || null,
+                        safeFailureCode: error?.safeFailureCode || null,
+                        attemptNumber: error?.attemptNumber || null,
+                        service: error?.service || null
+                    }
+                    : { error })
             });
             throw error;
         }
