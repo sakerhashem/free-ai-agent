@@ -54,7 +54,8 @@ async function sendToModelRequest(model, messages, options = {}) {
                     "x-goog-api-key": process.env.GEMINI_API_KEY,
                     "Content-Type": "application/json"
                 },
-                timeout: 30000
+                timeout: 30000,
+                ...(options.signal ? { signal: options.signal } : {})
             }
         );
 
@@ -121,7 +122,8 @@ async function sendToModelRequest(model, messages, options = {}) {
                 Authorization: `Bearer ${config.key}`,
                 "Content-Type": "application/json"
             },
-            timeout: 30000
+            timeout: 30000,
+            ...(options.signal ? { signal: options.signal } : {})
         }
     );
 

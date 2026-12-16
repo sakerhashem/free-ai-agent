@@ -9,6 +9,15 @@ const MAX_REDIRECTS = 3;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const MAX_TEXT_CHARS = 10000;
 const REQUEST_TIMEOUT_MS = 10000;
+const MIN_USABLE_TEXT_CHARS = 100;
+const MIN_USABLE_WORDS = 20;
+const SEARCH_STOP_WORDS = new Set([
+    "about", "after", "also", "and", "are", "for", "from", "how",
+    "into", "official", "that", "the", "their", "this", "what",
+    "when", "where", "which", "with", "een", "voor", "van", "is",
+    "dat", "de", "het", "een", "als", "aan", "bij", "door", "op",
+    "te", "uit", "over", "in"
+]);
 
 const blockedIpv4 = new BlockList();
 
@@ -116,7 +125,7 @@ async function resolvePublicIpv4(hostname) {
     return records[0].address;
 }
 
-function extractText(html) {
+function extractTextContent(html) {
     return html
         .replace(/<!--[\s\S]*?-->/g, " ")
         .replace(/<(script|style|noscript|svg|nav|footer|header|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
@@ -138,8 +147,141 @@ function extractText(html) {
         .replace(/[ \t]+/g, " ")
         .replace(/\n\s*/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
-        .trim()
-        .slice(0, MAX_TEXT_CHARS);
+        .trim();
+}
+
+function extractText(html) {
+    return extractTextContent(html).slice(0, MAX_TEXT_CHARS);
+}
+
+function truncateSourceText(value) {
+    let text = value.slice(0, MAX_TEXT_CHARS);
+    const lastCode = text.charCodeAt(text.length - 1);
+    if (lastCode >= 0xD800 && lastCode <= 0xDBFF) text = text.slice(0, -1);
+    return text;
+}
+
+function tokenizeQualityText(value) {
+    return (String(value || "")
+        .toLocaleLowerCase()
+        .match(/[\p{L}\p{N}]+/gu) || [])
+        .filter(term => term.length >= 2 && !SEARCH_STOP_WORDS.has(term));
+}
+
+function getRelevanceScore(query, text, source = {}) {
+    const queryTerms = [...new Set(tokenizeQualityText(query))];
+    if (queryTerms.length === 0) return 0;
+
+    const textTerms = new Set(tokenizeQualityText(text));
+    let matches = 0;
+
+    for (const term of queryTerms) {
+        if (textTerms.has(term)) matches += 1;
+    }
+
+    const normalizedQuery = tokenizeQualityText(query).join(" ");
+    const normalizedText = tokenizeQualityText(text).join(" ");
+    const phraseBonus = normalizedQuery.length >= 8 && normalizedText.includes(normalizedQuery)
+        ? 0.15
+        : 0;
+
+    const textScore = matches / queryTerms.length;
+    const coverage = matches / queryTerms.length;
+    const enoughTerms = queryTerms.length <= 4
+        ? matches >= 1
+        : queryTerms.length <= 12
+            ? coverage >= 0.25
+            : coverage >= 0.15;
+
+    if (!enoughTerms) return 0;
+
+    return Math.min(1, textScore + phraseBonus);
+}
+
+function hasLowQualityPageSignals(text) {
+    const normalized = text.toLocaleLowerCase();
+    const errorSignals = [
+        /(?:^|\n)\s*(?:404|500|502|503)\s*(?:[-:|]\s*)?(?:page )?(?:not found|error|unavailable)\b/i,
+        /\b(?:page|resource|requested (?:page|resource)) (?:was )?not found\b/,
+        /\b(?:internal )?server error\b/,
+        /\b(?:service|server) unavailable\b/,
+        /\b(?:access|request) denied\b/,
+        /\b(?:you are )?unauthorized to (?:view|access|continue)\b/
+    ];
+    const cookieOrLoginSignals = [
+        /\b(?:accept|allow) (?:all )?cookies? (?:to|before) (?:continue|proceed|browse)\b/,
+        /\bcookie (?:consent|preferences?) (?:is )?(?:required|needed)\b/,
+        /\b(?:sign|log) in to (?:continue|access|view) (?:this|the) (?:page|content|account)\b/,
+        /\bplease (?:sign|log) in (?:to|before) (?:continue|access|view)\b/,
+        /\bplease (?:sign|log) in before you can (?:continue|access|view)\b/
+    ];
+
+    return {
+        errorPage: errorSignals.some(pattern => pattern.test(normalized)),
+        cookieOrLogin: cookieOrLoginSignals.some(pattern => pattern.test(normalized))
+    };
+}
+
+function assessSourceQuality({ query, text, source }) {
+    const normalizedText = text.replace(/\s+/g, " ").trim();
+    const words = tokenizeQualityText(normalizedText);
+    const uniqueWords = new Set(words);
+    const uniqueRatio = words.length ? uniqueWords.size / words.length : 0;
+    const signals = hasLowQualityPageSignals(normalizedText);
+    const relevanceScore = getRelevanceScore(query, normalizedText, source);
+
+    if (signals.errorPage) {
+        return {
+            qualityStatus: "low_quality",
+            qualityReason: "Page is an error or unavailable-page response.",
+            relevanceScore
+        };
+    }
+
+    if (
+        signals.cookieOrLogin &&
+        words.length < 180 &&
+        (relevanceScore < 0.25 || words.length < 40)
+    ) {
+        return {
+            qualityStatus: "low_quality",
+            qualityReason: "Page is a cookie consent or login gate.",
+            relevanceScore
+        };
+    }
+
+    if (normalizedText.length < MIN_USABLE_TEXT_CHARS) {
+        return {
+            qualityStatus: "low_quality",
+            qualityReason: "Page contains too little readable text.",
+            relevanceScore
+        };
+    }
+
+    if (
+        words.length < MIN_USABLE_WORDS ||
+        (words.length < 120 && uniqueRatio < 0.45)
+    ) {
+        return {
+            qualityStatus: "low_quality",
+            qualityReason: "Page contains little substantive information.",
+            relevanceScore
+        };
+    }
+
+    if (relevanceScore <= 0) {
+        return {
+            qualityStatus: "irrelevant",
+            qualityReason: "Page content does not match the search query or task step.",
+            relevanceScore
+        };
+    }
+
+    return {
+        qualityStatus: "relevant",
+        qualityReason: "Page contains readable content relevant to the search query or task step.",
+        relevanceScore
+    };
 }
 
 async function requestSource(url) {
@@ -171,14 +313,18 @@ async function requestSource(url) {
     });
 }
 
-async function fetchOneSource(source) {
+async function fetchOneSource(source, { request = requestSource, now = () => new Date() } = {}) {
     let currentUrl;
+    let requestedUrl;
+    const redirectChain = [];
 
     try {
         currentUrl = validateFetchUrl(source.url);
+        requestedUrl = currentUrl.toString();
+        redirectChain.push(requestedUrl);
 
         for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect += 1) {
-            const response = await requestSource(currentUrl);
+            const response = await request(currentUrl);
 
             if ([301, 302, 303, 307, 308].includes(response.status)) {
                 if (redirect === MAX_REDIRECTS) {
@@ -194,6 +340,7 @@ async function fetchOneSource(source) {
                 currentUrl = validateFetchUrl(
                     new URL(location, currentUrl).toString()
                 );
+                redirectChain.push(currentUrl.toString());
                 continue;
             }
 
@@ -214,21 +361,35 @@ async function fetchOneSource(source) {
             }
 
             const rawText = String(response.data || "");
-            const text = contentType.includes("text/plain")
-                ? rawText.slice(0, MAX_TEXT_CHARS).trim()
-                : extractText(rawText);
+            const fullText = contentType.includes("text/plain")
+                ? rawText.trim()
+                : extractTextContent(rawText);
+            const textTruncated = fullText.length > MAX_TEXT_CHARS;
+            const text = truncateSourceText(fullText);
 
-            if (text.length < 100) {
-                throw new Error("Source contains too little readable text");
-            }
+            const query = typeof source.query === "string" && source.query.trim()
+                ? source.query
+                : source.description;
+            const quality = assessSourceQuality({
+                query,
+                text,
+                source: {
+                    title: source.title,
+                    domain: currentUrl.hostname
+                }
+            });
 
             return {
                 title: String(source.title || "").slice(0, 300),
-                url: source.url,
+                url: currentUrl.toString(),
+                requestedUrl,
+                redirectChain,
                 status: "retrieved",
+                textTruncated,
                 contentType,
-                fetchedAt: new Date().toISOString(),
-                text
+                fetchedAt: now().toISOString(),
+                ...(quality.qualityStatus === "relevant" ? { text } : {}),
+                ...quality
             };
         }
 
@@ -237,7 +398,14 @@ async function fetchOneSource(source) {
         return {
             title: String(source.title || "").slice(0, 300),
             url: String(source.url || "").slice(0, 2000),
+            requestedUrl: requestedUrl || String(source.url || "").slice(0, 2000),
+            redirectChain,
             status: "unavailable",
+            textTruncated: false,
+            qualityStatus: "unavailable",
+            qualityReason: error.code === "ECONNABORTED"
+                ? "Request timed out"
+                : "Source could not be safely retrieved",
             reason: error.code === "ECONNABORTED"
                 ? "Request timed out"
                 : "Source could not be safely retrieved"
@@ -264,7 +432,7 @@ async function fetchSourceEvidence(sources = []) {
         })
         .slice(0, MAX_SOURCES);
 
-    return Promise.all(uniqueSources.map(fetchOneSource));
+    return Promise.all(uniqueSources.map(source => fetchOneSource(source)));
 }
 
 module.exports = {
@@ -272,5 +440,7 @@ module.exports = {
     extractText,
     validateFetchUrl,
     resolvePublicIpv4,
-    isPublicIpv4
+    isPublicIpv4,
+    getRelevanceScore,
+    assessSourceQuality
 };

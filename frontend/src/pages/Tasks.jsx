@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createTask, getTask, getTasks, retryTask, updateTask, deleteTask, cancelTask } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
+import { getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
@@ -46,6 +47,59 @@ function StatusBadge({ status }) {
 function TaskStatus({ task }) {
     const presentation = getTaskStatusPresentation(task);
     return <span className={`task-status task-status-${presentation.className}`}>{presentation.label}</span>;
+}
+
+function ClaimEvidenceDetails({ claim }) {
+    if (!claim) return null;
+
+    const status = claim.validationStatus || "legacy";
+    const sources = [...new Set([
+        ...(Array.isArray(claim.sourceUrls) ? claim.sourceUrls : []),
+        ...(Array.isArray(claim.sourceAssessments)
+            ? claim.sourceAssessments.map(item => item?.sourceUrl)
+            : [])
+    ])].map(url => ({ raw: url, safe: safeSourceUrl(url) }));
+
+    return (
+        <div className={`task-claim-evidence task-claim-evidence-${status}`}>
+            <span className={`task-claim-status task-claim-status-${status}`}>
+                {status.replaceAll("_", " ")}
+            </span>
+            {claim.validationStatus !== "supported" && typeof claim.originalClaimText === "string" && (
+                <p className="task-claim-original">
+                    Claim assessed, not established: {claim.originalClaimText}
+                </p>
+            )}
+            <details>
+                <summary>Evidence and source assessment</summary>
+                {sources.length > 0 && (
+                    <ul className="task-claim-sources">
+                        {sources.map(({ raw, safe }) => {
+                            const assessment = claim.sourceAssessments?.find(item => item.sourceUrl === raw);
+                            return (
+                                <li key={raw}>
+                                    {assessment && <strong>{assessment.status.replaceAll("_", " ")}: </strong>}
+                                    {safe
+                                        ? <a href={safe} target="_blank" rel="noreferrer">{raw}</a>
+                                        : <span>{raw}</span>}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+                {Array.isArray(claim.evidenceQuotes) && claim.evidenceQuotes.length > 0 && (
+                    <ul className="task-claim-quotes">
+                        {claim.evidenceQuotes.map((item, index) => (
+                            <li key={`${item.sourceUrl}-${index}`}>
+                                <blockquote>{item.quote}</blockquote>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {sources.length === 0 && <p>No retrieved source was available for this claim.</p>}
+            </details>
+        </div>
+    );
 }
 
 function Tasks() {
@@ -279,11 +333,21 @@ function Tasks() {
     const displayedTask = selectedTask?.id === selectedId ? selectedTask : null;
     const steps = [...(displayedTask?.steps || [])].sort((a, b) => a.stepNumber - b.stepNumber);
     const progress = Math.min(100, Math.max(0, Number(displayedTask?.progress) || 0));
-    const report = displayedTask?.result?.format === "task-final-report-v1" ? displayedTask.result : null;
+    const report = getRenderableTaskReport(displayedTask);
     const findings = safeTextList(report?.findings);
     const comparisons = safeTextList(report?.comparisons);
     const conclusions = safeTextList(report?.conclusions);
     const missingInformation = safeTextList(report?.missingInformation);
+    const renderClaimList = (section, items) => (
+        <ul>
+            {items.map((item, index) => (
+                <li key={index}>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown>
+                    <ClaimEvidenceDetails claim={getReportClaim(report, section, index)} />
+                </li>
+            ))}
+        </ul>
+    );
 
     return (
         <main className="tasks-page">
@@ -549,18 +613,17 @@ function Tasks() {
                                                 <h5>Summary</h5>
                                                 <p>{typeof report.summary === "string" && report.summary.trim() ? report.summary : "No summary is available in this stored report."}</p>
                                             </section>
-                                            {findings.length > 0 && <section><h5>Findings</h5><ul>{findings.map((item, index) => <li key={index}><ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown></li>)}</ul></section>}
-                                            {comparisons.length > 0 && <section><h5>Comparisons</h5><ul>{comparisons.map((item, index) => <li key={index}><ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown></li>)}</ul></section>}
-                                            {conclusions.length > 0 && <section><h5>Conclusions</h5><ul>{conclusions.map((item, index) => <li key={index}><ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown></li>)}</ul></section>}
+                                            {findings.length > 0 && <section><h5>Findings</h5>{renderClaimList("findings", findings)}</section>}
+                                            {comparisons.length > 0 && <section><h5>Comparisons</h5>{renderClaimList("comparisons", comparisons)}</section>}
+                                            {conclusions.length > 0 && <section><h5>Conclusions</h5>{renderClaimList("conclusions", conclusions)}</section>}
                                             {missingInformation.length > 0 && <section className="task-report-missing"><h5>Missing information</h5><ul>{missingInformation.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
                                             {collectSources(report.stepResults).length > 0 && <section><h5>Sources in stored step results</h5><ul className="task-report-sources">{collectSources(report.stepResults).map(source => <li key={source}><a href={source} target="_blank" rel="noreferrer">{source}</a></li>)}</ul></section>}
                                             <details className="task-raw-json"><summary>Original task result JSON</summary><pre>{formatJson(report)}</pre></details>
                                         </section>
                                     ) : (
-                                        <details className="task-output-block task-raw-json">
-                                            <summary>{displayedTask.status === "completed" ? "Stored result (older task format)" : "Task result JSON"}</summary>
-                                            <pre>{formatJson(displayedTask.result)}</pre>
-                                        </details>
+                                        <div className="task-integrity-warning" role="status">
+                                            Stored result is not displayed because its integrity is unverified or its report format is unsupported.
+                                        </div>
                                     )
                                 )}
 

@@ -10,6 +10,98 @@ const MAX_SNIPPET_LENGTH = 250;
 const TAVILY_SEARCH_URL = "https://api.tavily.com/search";
 const tavilyRequestGate = createServiceRequestGate({ baseDelayMs: 5000, maxDelayMs: 300000 });
 
+const OFFICIAL_COMMERCIAL_DOMAINS = Object.freeze({
+    vinted: Object.freeze([
+        "vinted.com",
+        "vinted.co.uk",
+        "vinted.de",
+        "vinted.fr",
+        "vinted.it",
+        "vinted.es",
+        "vinted.nl",
+        "vinted.be",
+        "vinted.at",
+        "vinted.pl",
+        "vinted.cz",
+        "vinted.pt",
+        "vinted.se",
+        "vinted.lt",
+        "vinted.lv",
+        "vinted.ee",
+        "vinted.ro",
+        "vinted.hu",
+        "vinted.fi",
+        "vinted.dk",
+        "vinted.ie",
+        "vinted.gr",
+        "vinted.sk",
+        "vinted.lu"
+    ]),
+    ebay: Object.freeze([
+        "ebay.com",
+        "ebay.co.uk",
+        "ebay.de",
+        "ebay.fr",
+        "ebay.it",
+        "ebay.es",
+        "ebay.nl",
+        "ebay.be",
+        "ebay.at",
+        "ebay.ch",
+        "ebay.ie",
+        "ebay.pl",
+        "ebay.ca",
+        "ebay.com.au",
+        "ebay.in",
+        "ebay.ph",
+        "ebay.com.hk",
+        "ebay.com.sg",
+        "ebay.com.my",
+        "ebay.co.jp",
+        "ebay.com.tw",
+        "ebay.cl",
+        "ebay.com.ar",
+        "ebay.com.br",
+        "ebay.com.mx"
+    ]),
+    catawiki: Object.freeze(["catawiki.com"])
+});
+
+const OFFICIAL_COMMERCIAL_DOMAIN_LOOKUP = new Map(
+    Object.entries(OFFICIAL_COMMERCIAL_DOMAINS).flatMap(([platform, domains]) =>
+        domains.map(domain => [domain, platform])
+    )
+);
+
+const SEARCH_STOP_WORDS = new Set([
+    "about", "and", "are", "for", "from", "how", "into", "official",
+    "the", "their", "this", "what", "when", "where", "with"
+]);
+
+function normalizeHostname(hostname) {
+    return String(hostname || "")
+        .toLowerCase()
+        .replace(/^\[|\]$/g, "")
+        .replace(/\.+$/, "")
+        .replace(/^www\./, "");
+}
+
+function hostnameMatchesDomain(hostname, domain) {
+    const host = normalizeHostname(hostname);
+    const normalizedDomain = normalizeHostname(domain);
+    return host === normalizedDomain || host.endsWith(`.${normalizedDomain}`);
+}
+
+function getOfficialCommercialPlatform(hostname) {
+    const host = normalizeHostname(hostname);
+
+    for (const [domain, platform] of OFFICIAL_COMMERCIAL_DOMAIN_LOOKUP) {
+        if (hostnameMatchesDomain(host, domain)) return platform;
+    }
+
+    return null;
+}
+
 function normalizeSearchQuery(value) {
     if (typeof value !== "string") {
         throw new TypeError("web_search requires a text query.");
@@ -121,7 +213,7 @@ function isPublicSearchHostname(hostname) {
 
 
 function classifySearchSource(hostname) {
-    const host = hostname.toLowerCase().replace(/^www\./, "");
+    const host = normalizeHostname(hostname);
 
     // Overheid en officiële internationale instellingen
     const governmentDomains = [
@@ -144,7 +236,7 @@ function classifySearchSource(hostname) {
 
     const isGovernment =
         host.endsWith(".gov") ||
-        host.includes(".gov.") ||
+        /\.gov(?:\.[a-z]{2})?$/.test(host) ||
         officialGovernmentDomains.some(domain =>
             host === domain || host.endsWith(`.${domain}`)
         );
@@ -165,17 +257,105 @@ function classifySearchSource(hostname) {
         return { sourceType: "academic", sourcePriority: 2 };
     }
 
+    if (getOfficialCommercialPlatform(host)) {
+        return { sourceType: "official", sourcePriority: 1 };
+    }
+
     return { sourceType: "general", sourcePriority: 3 };
 }
 
-function rankSearchResults(results) {
+function tokenizeSearchText(value) {
+    return (String(value || "")
+        .toLocaleLowerCase()
+        .match(/[\p{L}\p{N}]+/gu) || [])
+        .filter(term => term.length >= 2 && !SEARCH_STOP_WORDS.has(term));
+}
+
+function getLocalRelevanceScore(query, result) {
+    const queryTerms = [...new Set(tokenizeSearchText(query))];
+    if (queryTerms.length === 0) return 0;
+
+    const titleTerms = new Set(tokenizeSearchText(result.title));
+    const snippetTerms = new Set(tokenizeSearchText(result.snippet));
+    const domainTerms = new Set(tokenizeSearchText(result.domain));
+    let weightedMatches = 0;
+
+    for (const term of queryTerms) {
+        if (titleTerms.has(term)) weightedMatches += 3;
+        if (snippetTerms.has(term)) weightedMatches += 1.5;
+        if (domainTerms.has(term)) weightedMatches += 0.5;
+    }
+
+    const maximumWeight = queryTerms.length * 5;
+    const termScore = Math.min(1, weightedMatches / maximumWeight);
+    const normalizedQuery = tokenizeSearchText(query).join(" ");
+    const normalizedText = tokenizeSearchText(`${result.title} ${result.snippet}`).join(" ");
+    const phraseScore = normalizedQuery.length >= 8 && normalizedText.includes(normalizedQuery)
+        ? 0.15
+        : 0;
+
+    return Math.min(1, termScore + phraseScore);
+}
+
+function normalizeTavilyScore(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1
+        ? value
+        : null;
+}
+
+function getAuthorityScore(sourcePriority) {
+    if (sourcePriority === 1) return 1;
+    if (sourcePriority === 2) return 0.75;
+    return 0.45;
+}
+
+function scoreSearchResults(results, query) {
     return results
-        .map((result, index) => ({ result, index }))
+        .map((result, index) => {
+            const localRelevanceScore = getLocalRelevanceScore(query, result);
+            const tavilyScore = normalizeTavilyScore(result.tavilyScore);
+            const relevanceScore = tavilyScore === null
+                ? localRelevanceScore
+                : (localRelevanceScore * 0.65) + (tavilyScore * 0.35);
+            const authorityScore = getAuthorityScore(result.sourcePriority);
+            const combinedScore = (relevanceScore * 0.75) + (authorityScore * 0.25);
+
+            return {
+                result: {
+                    ...result,
+                    relevanceScore: Number(relevanceScore.toFixed(4)),
+                    combinedScore: Number(combinedScore.toFixed(4))
+                },
+                index,
+                localRelevanceScore,
+                relevanceScore,
+                combinedScore
+            };
+        })
+        .filter(item =>
+            item.localRelevanceScore > 0 &&
+            item.relevanceScore > 0
+        )
         .sort((a, b) =>
+            b.combinedScore - a.combinedScore ||
+            b.relevanceScore - a.relevanceScore ||
             a.result.sourcePriority - b.result.sourcePriority ||
             a.index - b.index
-        )
-        .map(item => item.result);
+        );
+}
+
+function rankSearchResults(results, query = "") {
+    if (!query.trim()) {
+        return results
+            .map((result, index) => ({ result, index }))
+            .sort((a, b) =>
+                a.result.sourcePriority - b.result.sourcePriority ||
+                a.index - b.index
+            )
+            .map(item => item.result);
+    }
+
+    return scoreSearchResults(results, query).map(item => item.result);
 }
 
 
@@ -229,6 +409,12 @@ function normalizeTavilyResult(result) {
         ...classifySearchSource(url.hostname)
     };
 
+    const officialPlatform = getOfficialCommercialPlatform(url.hostname);
+    if (officialPlatform) normalized.officialPlatform = officialPlatform;
+
+    const tavilyScore = normalizeTavilyScore(result.score);
+    if (tavilyScore !== null) normalized.tavilyScore = tavilyScore;
+
     const publishedDate = typeof result.published_date === "string"
         ? normalizeText(result.published_date, 40)
         : "";
@@ -244,7 +430,6 @@ function deduplicateSearchResults(results) {
     for (const result of results) {
         const parsedUrl = new URL(result.url);
         parsedUrl.hash = "";
-        parsedUrl.pathname = parsedUrl.pathname.replace(/\/+$/, "");
 
         const key = parsedUrl.toString();
 
@@ -307,10 +492,11 @@ function createWebSearch({
             .filter(Boolean);
 
         const uniqueResults = deduplicateSearchResults(normalizedResults);
-        const rankedResults = rankSearchResults(uniqueResults);
+        const rankedResults = rankSearchResults(uniqueResults, query);
         const results = rankedResults.slice(0, limit);
 
         const rejectedResults = response.data.results.length - normalizedResults.length;
+        const rejectedForRelevance = uniqueResults.length - rankedResults.length;
 
         return {
             source: "Tavily Search",
@@ -319,7 +505,11 @@ function createWebSearch({
             quality: {
                 validSources: results.length,
                 rejectedResults,
-                duplicatesRemoved: normalizedResults.length - uniqueResults.length
+                duplicatesRemoved: normalizedResults.length - uniqueResults.length,
+                rejectedForRelevance,
+                officialSources: results.filter(result => result.sourceType === "official").length,
+                academicSources: results.filter(result => result.sourceType === "academic").length,
+                generalSources: results.filter(result => result.sourceType === "general").length
             }
         };
     };
@@ -366,5 +556,8 @@ module.exports = {
     deduplicateSearchResults,
     isPublicSearchHostname,
     classifySearchSource,
-    rankSearchResults
+    rankSearchResults,
+    getOfficialCommercialPlatform,
+    getLocalRelevanceScore,
+    OFFICIAL_COMMERCIAL_DOMAINS
 };

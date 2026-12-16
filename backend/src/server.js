@@ -28,7 +28,7 @@ const getBenchmarkRanking = require("./services/benchmarkRanking");
 const runBenchmarks = require("./services/benchmarkRunner");
 const { logger } = require("./services/logger");
 const { createSecurityMiddleware } = require("./middleware/security");
-const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, deleteAgentTask } = require("./services/agentTaskService");
+const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, deleteAgentTask, annotateTaskIntegrity } = require("./services/agentTaskService");
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 
@@ -840,27 +840,31 @@ app.post("/api/tasks/:id/plan", aiLimiter, async (req, res) => {
 app.post("/api/tasks/:id/execute", operationLimiter, async (req, res) => {
     try {
         const result = await executeAgentTask(req.params.id);
-        const statusCode = result.kind === "not_found"
+        const task = annotateTaskIntegrity(result.task);
+        const responseKind = result.kind === "completed" && task?.integrity?.valid === false
+            ? "integrity_error"
+            : result.kind;
+        const statusCode = responseKind === "not_found"
             ? 404
-            : result.kind === "completed"
+            : responseKind === "completed"
                 ? 200
-                : ["failed", "integrity_error"].includes(result.kind)
+                : ["failed", "integrity_error"].includes(responseKind)
                     ? 422
                     : 409;
 
         return res.status(statusCode).json({
-            success: result.kind === "completed",
-            ...(result.kind === "integrity_error" ? { code: "TASK_INTEGRITY_ERROR" } : {}),
+            success: responseKind === "completed",
+            ...(responseKind === "integrity_error" ? { code: "TASK_INTEGRITY_ERROR" } : {}),
             message: {
                 completed: "Task execution completed successfully.",
                 failed: "Task execution failed.",
-                integrity_error: result.error || "Stored task results are inconsistent.",
+                integrity_error: task?.integrity?.error || result.error || "Stored task results are inconsistent.",
                 cancelled: "Task was cancelled.",
                 approval_required: "Approval is required before this step can run.",
                 in_progress: "Task is already being executed.",
                 not_found: "Task not found."
-            }[result.kind] || "Task execution did not complete.",
-            task: result.task,
+            }[responseKind] || "Task execution did not complete.",
+            task,
             ...(result.error ? { error: result.error } : {}),
             ...(result.stepNumber ? { stepNumber: result.stepNumber } : {})
         });

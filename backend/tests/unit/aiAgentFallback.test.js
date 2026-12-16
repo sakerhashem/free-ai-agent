@@ -1,8 +1,18 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { runModelFallback } = require("../../src/services/aiAgent");
+const {
+    runModelFallback,
+    modelMeetsContextRequirement
+} = require("../../src/services/aiAgent");
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
+
+test("requires known model context capacity for bounded verification requests", () => {
+    assert.equal(modelMeetsContextRequirement({ contextLength: 8192 }, 8000), true);
+    assert.equal(modelMeetsContextRequirement({ contextWindow: 8192 }, 9000), false);
+    assert.equal(modelMeetsContextRequirement({ contextLength: null }, 1000), false);
+    assert.equal(modelMeetsContextRequirement({ id: "unknown" }, undefined), true);
+});
 
 test("provider fallback skips a provider after its 429 and succeeds on the next provider", async () => {
     const models = [

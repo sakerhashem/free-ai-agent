@@ -2,7 +2,12 @@ const { randomUUID } = require("node:crypto");
 const prisma = require("../database/prismaClient");
 const { SAFE_TOOLS } = require("./taskTools");
 const createFinalReport = require("./taskReportService");
-const { hasUsableStepOutput, isValidFinalReport, getCompletedTaskIntegrityError } = require("./taskResultValidation");
+const {
+    hasUsableStepOutput,
+    isValidFinalReport,
+    getCompletedTaskIntegrityError,
+    REPORT_FORMAT_V2
+} = require("./taskResultValidation");
 const { logger } = require("./logger");
 const {
     calculateRetryDelay,
@@ -743,11 +748,16 @@ function createTaskExecutionService({
             // Step outputs are already durable. Only finalize after the report is generated;
             // on a retry, reuse a report that may have been stored before an interrupted finalize.
             executionStage = "report_generation";
-            const report = isValidFinalReport(finalTask.result, finalTask.steps)
+            const reusedReport = finalTask.result?.format === REPORT_FORMAT_V2 &&
+                finalTask.result?.taskId === finalTask.id &&
+                isValidFinalReport(finalTask.result, finalTask.steps, finalTask);
+            const report = reusedReport
                 ? finalTask.result
                 : await createReport(finalTask, finalTask.steps);
             executionStage = "report_validation";
-            if (!isValidFinalReport(report, finalTask.steps)) {
+            if ((!reusedReport &&
+                    (report?.format !== REPORT_FORMAT_V2 || report?.taskId !== finalTask.id)) ||
+                !isValidFinalReport(report, finalTask.steps, finalTask)) {
                 const error = new Error("Final report is incomplete; task cannot be completed.");
                 error.errorCategory = "permanent";
                 error.service = "task_report_output";

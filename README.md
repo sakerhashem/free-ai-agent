@@ -132,11 +132,14 @@ GEMINI_API_KEY=
 GROQ_API_KEY=
 OPENROUTER_API_KEY=
 NVIDIA_API_KEY=
+TASK_REPORT_HMAC_SECRET=
 ```
 
 Replace the database credentials with your local PostgreSQL credentials.
 
 Add the API keys for the providers you want to use.
+
+Set `TASK_REPORT_HMAC_SECRET` to a cryptographically random value of at least 32 bytes. Keep it in the backend environment or deployment secret manager; never commit or expose it. Use the same stable value across backend instances: rotating it invalidates existing v2 reports. New v2 reports bind the task ID into the signed payload. Historical v1 reports and pre-binding v2 reports remain readable for compatibility but are marked unverified because they cannot be proven to belong to a specific task; retries regenerate them before finalizing. The backend refuses to generate or trust v2 research reports when this secret is missing or invalid.
 
 **Important:** Never commit your `.env` file or expose your API keys publicly.
 

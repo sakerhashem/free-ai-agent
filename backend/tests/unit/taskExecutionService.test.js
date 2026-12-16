@@ -2,8 +2,48 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createTaskExecutionService } = require("../../src/services/taskExecutionService");
 const { SAFE_TOOLS, createWebSearch } = require("../../src/services/taskTools");
+const { buildClaimEvidenceSnapshot } = require("../../src/services/taskReportService");
+const {
+    signFinalReport,
+    renderVerifiedClaimText,
+    buildVerifiedSummary,
+    buildClaimMissingInformation
+} = require("../../src/services/taskResultValidation");
 
 const silentLogger = { info() {}, warn() {}, error() {} };
+process.env.TASK_REPORT_HMAC_SECRET = "test-only-report-signing-secret-32-bytes-minimum";
+
+function makeSignedV2Report(steps, fields = {}) {
+    const originalClaimText = "No source-backed research finding was verified.";
+    const claimEvidence = [{
+        claimId: "C1",
+        claimText: renderVerifiedClaimText(originalClaimText, "insufficient_evidence"),
+        originalClaimText,
+        reportSection: "findings",
+        reportIndex: 0,
+        validationStatus: "insufficient_evidence",
+        sourceUrls: [],
+        evidenceQuotes: [],
+        sourceAssessments: []
+    }];
+    return signFinalReport({
+        format: "task-final-report-v2",
+        taskId: "task-1",
+        findings: [claimEvidence[0].claimText],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: buildClaimMissingInformation(claimEvidence),
+        claimEvidenceVersion: 2,
+        claimEvidence,
+        claimEvidenceSnapshot: { sources: [] },
+        stepResults: steps.map(step => ({
+            stepNumber: step.stepNumber,
+            output: step.output
+        })),
+        ...fields,
+        summary: buildVerifiedSummary(claimEvidence)
+    });
+}
 
 function makeStep(number, options = {}) {
     return {
@@ -109,15 +149,7 @@ function makeService(prismaClient, tools, extras = {}) {
     return createTaskExecutionService({
         prismaClient,
         tools,
-        createReport: async (_task, steps) => ({
-            format: "task-final-report-v1",
-            summary: "Test summary",
-            findings: [],
-            comparisons: [],
-            conclusions: [],
-            missingInformation: [],
-            stepResults: steps.map(step => ({ stepNumber: step.stepNumber, output: step.output }))
-        }),
+        createReport: async (_task, steps) => makeSignedV2Report(steps),
         loggerInstance: silentLogger,
         sleep: async () => {},
         makeWorkerId: () => "worker-test",
@@ -149,7 +181,115 @@ test("executes an allowlisted step and persists output, status, and completion",
     assert.deepEqual(db.state.steps[0].output, { analyzed: "Renewable energy Belgium" });
     assert.equal(db.state.task.status, "completed");
     assert.equal(db.state.task.progress, 100);
-    assert.equal(db.state.task.result.summary, "Test summary");
+    assert.match(db.state.task.result.summary, /0 supported/);
+});
+
+test("validates and persists signed claim evidence through the executor route", async () => {
+    const url = "https://example.test/verified";
+    const quote = "The source confirms the verified finding in full.";
+    const steps = [
+        makeStep(1, {
+            toolName: "web_search",
+            input: { query: "renewable energy Belgium" }
+        }),
+        makeStep(2, {
+            toolName: "analyze_text",
+            input: { text: "Renewable energy Belgium" }
+        })
+    ];
+    const db = fakePrisma({ steps });
+    const service = makeService(db, {
+        web_search: {
+            validateInput: input => input,
+            execute: () => ({
+                query: "renewable energy Belgium",
+                results: [{ title: "Evidence", url, snippet: "untrusted snippet" }]
+            })
+        },
+        analyze_text: textTool
+    }, {
+        createReport: async (task, storedSteps) => {
+            const claimEvidence = [{
+                claimId: "C1",
+                claimText: "The source confirms the verified finding.",
+                originalClaimText: "The source confirms the verified finding.",
+                reportSection: "findings",
+                reportIndex: 0,
+                validationStatus: "supported",
+                sourceUrls: [url],
+                evidenceQuotes: [{ sourceUrl: url, quote }],
+                sourceAssessments: [{ sourceUrl: url, status: "supported" }]
+            }];
+            const evidenceSource = {
+                url,
+                requestedUrl: url,
+                redirectChain: [url],
+                status: "retrieved",
+                qualityStatus: "relevant",
+                textTruncated: false,
+                text: `Evidence: ${quote}`
+            };
+            return signFinalReport({
+                format: "task-final-report-v2",
+                taskId: task.id,
+                summary: buildVerifiedSummary(claimEvidence),
+                findings: ["The source confirms the verified finding."],
+                comparisons: [],
+                conclusions: [],
+                missingInformation: [],
+                claimEvidenceVersion: 2,
+                claimEvidence,
+                claimEvidenceSnapshot: buildClaimEvidenceSnapshot(claimEvidence, [evidenceSource]),
+                stepResults: storedSteps.map(step => ({
+                    stepNumber: step.stepNumber,
+                    output: step.output
+                }))
+            });
+        }
+    });
+
+    const result = await service.executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.equal(db.state.task.result.format, "task-final-report-v2");
+    assert.equal(db.state.task.result.claimEvidence[0].claimId, "C1");
+    assert.equal(db.state.task.result.claimEvidenceSnapshot.sources[0].url, url);
+    assert.equal(db.state.task.result.stepResults.length, 2);
+});
+
+test("rejects a newly generated legacy report instead of persisting it without claim evidence", async () => {
+    const db = fakePrisma();
+    const result = {
+        format: "task-final-report-v1",
+        summary: "A legacy-shaped generated report.",
+        findings: [],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: [],
+        stepResults: [{ stepNumber: 1, output: { analyzed: "Renewable energy Belgium" } }]
+    };
+    const service = makeService(db, { analyze_text: textTool }, {
+        createReport: async () => result
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /Final report is incomplete/);
+    assert.equal(db.state.task.status, "failed");
+    assert.equal(db.state.task.result, undefined);
+});
+
+test("rejects a newly generated v2 report without a signed task binding", async () => {
+    const db = fakePrisma();
+    const service = makeService(db, { analyze_text: textTool }, {
+        createReport: async (_task, steps) => {
+            const report = makeSignedV2Report(steps);
+            delete report.taskId;
+            return signFinalReport(report);
+        }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /Final report is incomplete/);
+    assert.equal(db.state.task.status, "failed");
+    assert.equal(db.state.task.result, undefined);
 });
 
 test("starts a fresh execution budget for a persisted plan from the previous retry semantics", async () => {
@@ -602,15 +742,7 @@ test("retries report processing without repeating completed step actions", async
         createReport: async (_task, steps) => {
             reportCalls += 1;
             if (reportCalls === 1) throw new Error("temporary report failure");
-            return {
-                format: "task-final-report-v1",
-                summary: "Recovered",
-                findings: [],
-                comparisons: [],
-                conclusions: [],
-                missingInformation: [],
-                stepResults: steps.map(step => ({ stepNumber: step.stepNumber, output: step.output }))
-            };
+            return makeSignedV2Report(steps);
         }
     });
 
@@ -645,15 +777,7 @@ test("finalizes a 20-step task and retries a report failure without re-executing
         createReport: async (_task, storedSteps) => {
             reportCalls += 1;
             if (reportCalls === 1) throw new Error("temporary report provider failure");
-            return {
-                format: "task-final-report-v1",
-                summary: "Report from all stored findings.",
-                findings: [],
-                comparisons: [],
-                conclusions: [],
-                missingInformation: [],
-                stepResults: storedSteps.map(step => ({ stepNumber: step.stepNumber, output: step.output }))
-            };
+            return makeSignedV2Report(storedSteps);
         }
     });
 
@@ -673,7 +797,7 @@ test("finalizes a 20-step task and retries a report failure without re-executing
     assert.ok(db.state.steps.every(step => step.attempts === 1));
 });
 
-test("reuses an already persisted final report on an execution retry", async () => {
+test("regenerates a persisted legacy report instead of reusing it for a new completion", async () => {
     const persistedReport = {
         format: "task-final-report-v1",
         summary: "Already stored",
@@ -689,13 +813,40 @@ test("reuses an already persisted final report on an execution retry", async () 
     });
     let reportCalls = 0;
     const result = await makeService(db, { analyze_text: textTool }, {
-        createReport: async () => { reportCalls += 1; throw new Error("must not regenerate"); }
+        createReport: async (_task, steps) => {
+            reportCalls += 1;
+            return makeSignedV2Report(steps);
+        }
     }).executeTask("task-1");
 
     assert.equal(result.kind, "completed");
-    assert.equal(reportCalls, 0);
-    assert.deepEqual(db.state.task.result, persistedReport);
+    assert.equal(reportCalls, 1);
+    assert.equal(db.state.task.result.format, "task-final-report-v2");
+    assert.notDeepEqual(db.state.task.result, persistedReport);
     assert.equal(db.state.steps[0].attempts, 0);
+});
+
+test("regenerates a pre-binding v2 result when a retry finalizes a task", async () => {
+    const persistedReport = makeSignedV2Report([
+        { stepNumber: 1, output: { source: "https://example.test" } }
+    ]);
+    delete persistedReport.taskId;
+    signFinalReport(persistedReport);
+    const db = fakePrisma({
+        steps: [makeStep(1, { status: "completed", output: { source: "https://example.test" } })],
+        task: { status: "execution_failed", attempts: 1, result: persistedReport }
+    });
+    let reportCalls = 0;
+    const result = await makeService(db, { analyze_text: textTool }, {
+        createReport: async (_task, steps) => {
+            reportCalls += 1;
+            return makeSignedV2Report(steps);
+        }
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.equal(reportCalls, 1);
+    assert.equal(db.state.task.result.taskId, "task-1");
 });
 
 test("does not mark a task complete when report processing returns an incomplete report", async () => {

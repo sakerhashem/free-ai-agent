@@ -1,6 +1,11 @@
 
 const prisma = require("../database/prismaClient");
-const { getCompletedTaskIntegrityError, hasUsableStepOutput } = require("./taskResultValidation");
+const {
+    getCompletedTaskIntegrityError,
+    hasUsableStepOutput,
+    isUnboundLegacyReport,
+    isValidFinalReport
+} = require("./taskResultValidation");
 const { logger } = require("./logger");
 
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
@@ -8,8 +13,12 @@ const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 function annotateTaskIntegrity(task, loggerInstance = logger) {
     if (!task || task.status !== "completed") return task;
     let error;
+    let legacyUnverified = false;
     try {
         error = getCompletedTaskIntegrityError(task);
+        legacyUnverified = Boolean(error &&
+            isUnboundLegacyReport(task.result) &&
+            isValidFinalReport(task.result, task.steps));
     } catch (validationError) {
         loggerInstance.warn("Completed task integrity validation failed", {
             taskId: typeof task.id === "string" ? task.id : undefined,
@@ -21,7 +30,11 @@ function annotateTaskIntegrity(task, loggerInstance = logger) {
     return {
         ...task,
         integrity: error
-            ? { valid: false, status: "inconsistent", error }
+            ? {
+                valid: false,
+                status: legacyUnverified ? "legacy-unverified" : "inconsistent",
+                error
+            }
             : { valid: true, status: "consistent" }
     };
 }

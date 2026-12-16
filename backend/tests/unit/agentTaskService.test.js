@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createAgentTaskService } = require("../../src/services/agentTaskService");
+const { signFinalReport } = require("../../src/services/taskResultValidation");
 
 function makeDb(task, steps = []) {
     const state = { task: { ...task }, steps: steps.map(step => ({ ...step })) };
@@ -69,6 +70,39 @@ test("returns other tasks when one completed record has an integrity failure", a
     assert.equal(tasks[1].status, "queued");
     assert.equal(tasks[1].integrity, undefined);
     assert.equal(warnings.length, 0);
+});
+
+test("keeps historical reports readable but marks unbound reports as unverified", async () => {
+    const step = {
+        id: "step-1",
+        taskId: "task-b",
+        stepNumber: 1,
+        status: "completed",
+        toolName: "analyze_text",
+        output: { analysis: "Stored analysis output" }
+    };
+    const legacyReport = {
+        format: "task-final-report-v1",
+        summary: "Historical summary",
+        findings: ["Historical finding."],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: [],
+        stepResults: [{ stepNumber: 1, output: step.output }]
+    };
+    const db = makeDb({
+        id: "task-b",
+        status: "completed",
+        result: legacyReport
+    }, [step]);
+
+    const task = await createAgentTaskService({ prismaClient: db }).getAgentTask("task-b");
+    assert.deepEqual(task.result, legacyReport);
+    assert.deepEqual(task.integrity, {
+        valid: false,
+        status: "legacy-unverified",
+        error: "Legacy final report is readable but is not bound to this task."
+    });
 });
 
 test("contains unexpected per-task integrity validation errors and marks that task unverified", async () => {

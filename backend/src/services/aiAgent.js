@@ -10,6 +10,13 @@ const { logger } = require("./logger");
 const validateAgentMessages = require("./validateAgentMessages");
 const { getHttpStatus, getRetryAfterMs, classifyExternalError } = require("./retryPolicy");
 
+function modelMeetsContextRequirement(model, requiredContextTokens) {
+    if (requiredContextTokens === undefined) return true;
+    if (!Number.isSafeInteger(requiredContextTokens) || requiredContextTokens <= 0) return false;
+    const contextLength = Number(model?.contextLength ?? model?.contextWindow);
+    return Number.isSafeInteger(contextLength) && contextLength >= requiredContextTokens;
+}
+
 async function runModelFallback({
     sortedModels,
     messages,
@@ -23,6 +30,9 @@ async function runModelFallback({
     const errors = [];
 
     for (const model of sortedModels) {
+        if (modelOptions.signal?.aborted) {
+            throw modelOptions.signal.reason || new Error("Model request was cancelled.");
+        }
         if (isInCooldown(model)) {
             loggerInstance.debug("Skipping model in cooldown", { provider: model.provider, model: model.id });
             continue;
@@ -35,6 +45,9 @@ async function runModelFallback({
             loggerInstance.info("Model response succeeded", { provider: model.provider, model: model.id });
             return { model, answer, errors };
         } catch (error) {
+            if (modelOptions.signal?.aborted) {
+                throw modelOptions.signal.reason || error;
+            }
             const errorMessage = error.response?.data?.error?.message || error.message;
             loggerInstance.error("Model request failed", {
                 provider: model.provider,
@@ -71,13 +84,21 @@ async function askAgent(messages, modelOptions = {}) {
     }
 
     validateAgentMessages(messages);
+    if (modelOptions.signal?.aborted) {
+        throw modelOptions.signal.reason || new Error("Model request was cancelled.");
+    }
 
     // Beschikbare gratis modellen ophalen
     const models = await getAvailableModels();
+    if (modelOptions.signal?.aborted) {
+        throw modelOptions.signal.reason || new Error("Model request was cancelled.");
+    }
 
+    const hasContextRequirement = modelOptions.requiredContextTokens !== undefined;
     const availableModels = models.filter(model =>
         model.available === true &&
-        model.pricingStatus === "free"
+        model.pricingStatus === "free" &&
+        modelMeetsContextRequirement(model, modelOptions.requiredContextTokens)
     );
 
     const taskType = classifyTask(messages);
@@ -86,6 +107,9 @@ async function askAgent(messages, modelOptions = {}) {
 
     // Beste model ophalen via historische benchmarkresultaten
     const benchmarks = await getAggregatedBenchmarks();
+    if (modelOptions.signal?.aborted) {
+        throw modelOptions.signal.reason || new Error("Model request was cancelled.");
+    }
 
     const ranking = await getBenchmarkRanking(
         taskType,
@@ -102,6 +126,12 @@ async function askAgent(messages, modelOptions = {}) {
     logger.debug("Model selection completed", { selectionStats });
 
     if (sortedModels.length === 0) {
+        if (hasContextRequirement) {
+            const error = new Error("No available free model has enough context for complete claim verification.");
+            error.errorCategory = "permanent";
+            error.service = "claim_verification";
+            throw error;
+        }
         throw new Error("No available free model found");
     }
 
@@ -130,3 +160,4 @@ async function askAgent(messages, modelOptions = {}) {
 
 module.exports = askAgent;
 module.exports.runModelFallback = runModelFallback;
+module.exports.modelMeetsContextRequirement = modelMeetsContextRequirement;
