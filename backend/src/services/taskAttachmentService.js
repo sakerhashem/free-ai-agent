@@ -31,7 +31,7 @@ function createTaskAttachmentService({ prismaClient = prisma } = {}) {
         return prismaClient.$transaction(async transaction => {
             const task = await transaction.agentTask.findUnique({ where: { id: taskId } });
             if (!task) return { kind: "not_found" };
-            if (!["queued", "planning_failed"].includes(task.status) || task.workerId) return { kind: "locked", task };
+            if (!["queued", "planning_failed"].includes(task.status) || task.workerId) return { kind: "locked", task: { ...task, attachments: (Array.isArray(task.attachments) ? task.attachments : []).map(({ content, ...metadata }) => metadata) } };
             const attachments = Array.isArray(task.attachments) ? task.attachments : [];
             if (attachments.length >= MAX_ATTACHMENTS) throw new TypeError(`A task can contain at most ${MAX_ATTACHMENTS} attachments.`);
             const totalChars = attachments.reduce((total, item) => total + (typeof item?.content === "string" ? item.content.length : 0), 0);
@@ -42,7 +42,7 @@ function createTaskAttachmentService({ prismaClient = prisma } = {}) {
                 include: { steps: { orderBy: { stepNumber: "asc" } } }
             });
             const { content, ...metadata } = attachment;
-            return { kind: "attached", task: { ...updated, attachments: [...attachments, metadata] }, attachment: metadata };
+            return { kind: "attached", task: { ...updated, attachments: [...attachments.map(({ content, ...itemMetadata }) => itemMetadata), metadata] }, attachment: metadata };
         });
     }
     return { addTaskAttachment };
