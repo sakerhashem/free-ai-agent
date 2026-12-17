@@ -61,6 +61,17 @@ async function readTaskAction(response, fallbackMessage) {
     return { task: data.task || null, message: data.message || "", success: response.ok && data.success !== false };
 }
 
+export async function uploadTaskAttachment(id, file) {
+    const content = await file.text();
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/attachments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, content, contentType: file.type || "text/plain" })
+    });
+    const data = await readResponse(response, "Failed to upload task attachment.");
+    return data.task;
+}
+
 export async function planTask(id) {
     const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/plan`, {
         method: "POST",
