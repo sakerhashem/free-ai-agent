@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask } from "../services/taskService";
+import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 
@@ -108,6 +108,7 @@ function Tasks() {
     const [selectedTask, setSelectedTask] = useState(null);
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
+    const [selectedFiles, setSelectedFiles] = useState([]);
     const [priority, setPriority] = useState("0");
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -238,10 +239,21 @@ function Tasks() {
             });
             setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
             setSelectedId(task.id);
-            setSelectedTask(task);
+            let createdTask = task;
+            for (const file of selectedFiles) {
+                try {
+                    createdTask = await uploadTaskAttachment(task.id, file);
+                } catch (uploadError) {
+                    setFormError(`Task created, but ${file.name} could not be attached: ${uploadError.message}`);
+                    break;
+                }
+            }
+            setSelectedTask(createdTask);
+            setTasks(current => current.map(existing => existing.id === task.id ? createdTask : existing));
             setTitle("");
             setDescription("");
             setPriority("0");
+            setSelectedFiles([]);
         } catch (createError) {
             setFormError(createError.message);
         } finally {
@@ -682,6 +694,12 @@ function Tasks() {
                                     )
                                 )}
 
+                                {Array.isArray(displayedTask.attachments) && displayedTask.attachments.length > 0 && (
+                                    <section className="task-attachments">
+                                        <h4>Attached documents</h4>
+                                        <ul>{displayedTask.attachments.map(file => <li key={file.id}>{file.name}</li>)}</ul>
+                                    </section>
+                                )}
                                 <div className="task-steps-heading">
                                     <h4>Plan steps</h4>
                                     <span>{steps.length} {steps.length === 1 ? "step" : "steps"}</span>
@@ -751,6 +769,39 @@ function Tasks() {
                             onChange={event => setDescription(event.target.value)}
                             placeholder="Describe what you want the agent to do and what a useful result should contain. It can be research, planning, analysis, or another supported task."
                         />
+
+                        <label htmlFor="task-files">Documents (optional)</label>
+                        <input id="task-files" name="files" type="file" multiple
+                            accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json"
+                            onChange={event => {
+                                const files = Array.from(event.target.files || []);
+                                if (files.length > 5) {
+                                    setFormError("Choose no more than 5 documents.");
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
+                                const oversized = files.find(file => file.size > 20000);
+                                if (oversized) {
+                                    setFormError(`${oversized.name} exceeds the 20 KB file limit.`);
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
+                                if (files.reduce((total, file) => total + file.size, 0) > 50000) {
+                                    setFormError("All selected documents together must stay under 50 KB.");
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
+                                setFormError("");
+                                setSelectedFiles(files);
+                            }}
+                        />
+                        <p className="task-form-note">Supported: TXT, Markdown, CSV and JSON. Maximum 5 files, 20,000 characters per file.</p>
+                        {selectedFiles.length > 0 && <ul className="task-attachment-preview">
+                            {selectedFiles.map(file => <li key={file.name}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}
+                        </ul>}
 
                         <label htmlFor="task-priority">Priority</label>
                         <select id="task-priority" name="priority" value={priority} onChange={event => setPriority(event.target.value)}>

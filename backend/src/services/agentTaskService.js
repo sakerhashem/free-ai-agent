@@ -11,7 +11,9 @@ const { logger } = require("./logger");
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
 function annotateTaskIntegrity(task, loggerInstance = logger) {
-    if (!task || task.status !== "completed") return task;
+    if (!task) return task;
+    task = sanitizeTaskAttachments(task);
+    if (task.status !== "completed") return task;
     let error;
     let legacyUnverified = false;
     try {
@@ -36,6 +38,18 @@ function annotateTaskIntegrity(task, loggerInstance = logger) {
                 error
             }
             : { valid: true, status: "consistent" }
+    };
+}
+
+function sanitizeTaskAttachments(task) {
+    if (!task || !Array.isArray(task.attachments)) return task;
+    return {
+        ...task,
+        attachments: task.attachments.map(file => {
+            if (!file || typeof file !== "object") return file;
+            const { content, ...metadata } = file;
+            return metadata;
+        })
     };
 }
 
@@ -88,7 +102,7 @@ async function getAgentTasks({ limit = 20, status } = {}) {
         take: safeLimit,
         include: { steps: { orderBy: { stepNumber: "asc" } } }
     });
-    return tasks.map(task => annotateTaskIntegrity(task, loggerInstance));
+    return tasks.map(task => sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance)));
 }
 
 async function getAgentTask(id) {
@@ -102,7 +116,7 @@ async function getAgentTask(id) {
             }
         }
     });
-    return annotateTaskIntegrity(task, loggerInstance);
+    return sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance));
 }
 
 async function cancelAgentTask(id) {
@@ -118,7 +132,7 @@ async function cancelAgentTask(id) {
         if (TERMINAL_STATUSES.includes(task.status)) {
             return {
                 kind: "already_finished",
-                task
+                task: sanitizeTaskAttachments(task)
             };
         }
 
@@ -137,7 +151,7 @@ async function cancelAgentTask(id) {
             if (TERMINAL_STATUSES.includes(latestTask.status)) {
                 return { kind: "already_finished", task: annotateTaskIntegrity(latestTask, loggerInstance) };
             }
-            return { kind: "in_progress", task: latestTask };
+            return { kind: "in_progress", task: sanitizeTaskAttachments(latestTask) };
         }
 
         await transaction.agentTaskStep.updateMany({
@@ -153,7 +167,7 @@ async function cancelAgentTask(id) {
         });
 
         const updatedTask = await transaction.agentTask.findUnique({ where: { id } });
-        return { kind: "cancelled", task: updatedTask };
+        return { kind: "cancelled", task: sanitizeTaskAttachments(updatedTask) };
     });
 }
 
@@ -225,10 +239,10 @@ async function retryAgentTask(id) {
 
         return {
             kind: "retried",
-            task: await transaction.agentTask.findUnique({
+            task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({
                 where: { id },
                 include: { steps: { orderBy: { stepNumber: "asc" } } }
-            })
+            }))
         };
     });
 }
@@ -339,7 +353,7 @@ async function deleteAgentTask(id) {
         if (hasActiveLease || hasActiveStep) {
             return {
                 kind: "in_progress",
-                task
+                task: sanitizeTaskAttachments(task)
             };
         }
 
@@ -366,7 +380,7 @@ async function deleteAgentTask(id) {
             where: { id }
         });
 
-        return { kind: "deleted", task };
+        return { kind: "deleted", task: sanitizeTaskAttachments(task) };
     });
 }
 

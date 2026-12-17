@@ -92,6 +92,7 @@ model AgentTask {
   id              String          @id @default(uuid())
   title           String
   description     String
+  attachments     Json            @default("[]")
 
   status          String          @default("queued")
   priority        Int             @default(0)
