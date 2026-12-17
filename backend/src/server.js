@@ -833,14 +833,14 @@ app.post("/api/tasks/:id/plan", aiLimiter, async (req, res) => {
                 message: result.kind === "already_planned"
                     ? "Task already has a plan."
                     : "Task planning is already in progress.",
-                task: result.task
+                task: annotateTaskIntegrity(result.task)
             });
         }
 
         return res.json({
             success: true,
             message: "Task plan created successfully.",
-            task: result.task
+            task: annotateTaskIntegrity(result.task)
         });
     } catch (error) {
         logger.error("Failed to plan agent task", { taskId: req.params.id, error });
