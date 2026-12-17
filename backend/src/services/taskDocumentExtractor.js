@@ -17,8 +17,7 @@ function normalizeExtractedText(value) {
         .replace(/\r\n?/g, "\n")
         .replace(/[\t ]+\n/g, "\n")
         .replace(/\n{3,}/g, "\n\n")
-        .trim()
-        .slice(0, MAX_EXTRACTED_CHARS);
+        .trim();
 }
 
 function decodeUpload(input) {
