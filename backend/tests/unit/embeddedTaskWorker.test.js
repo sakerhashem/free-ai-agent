@@ -56,7 +56,8 @@ test("enabled embedded worker starts only after successful listen and leaves HTT
 
         assert.equal(createCount, 1);
         assert.equal(startCount, 1);
-        assert.deepEqual(receivedOptions, { taskIdFilter: null });
+        assert.equal(receivedOptions.taskIdFilter, null);
+        assert.equal(typeof receivedOptions.hasUsableModel, "function");
 
         const response = await fetch(`http://127.0.0.1:${server.address().port}/api/health`);
         assert.equal(response.status, 200);

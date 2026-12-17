@@ -1,5 +1,6 @@
 require("dotenv").config();
 const { readTaskIdFilterFromArgs } = require("./services/taskWorker");
+const hasUsableModel = require("./services/taskModelAvailability");
 
 let taskIdFilter;
 try {
@@ -13,7 +14,7 @@ const prisma = require("./database/prismaClient");
 const createTaskWorker = require("./services/taskWorker");
 const { logger } = require("./services/logger");
 
-const worker = createTaskWorker({ prismaClient: prisma, taskIdFilter });
+const worker = createTaskWorker({ prismaClient: prisma, taskIdFilter, hasUsableModel });
 let shutdownPromise;
 
 async function shutdown(signal) {

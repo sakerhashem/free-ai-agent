@@ -130,7 +130,8 @@ function createTaskWorker({
     setTimeoutFn = setTimeout,
     clearTimeoutFn = clearTimeout,
     setIntervalFn = setInterval,
-    clearIntervalFn = clearInterval
+    clearIntervalFn = clearInterval,
+    hasUsableModel = async () => true,
 } = {}) {
     const taskIdFilter = normalizeTaskIdFilter(requestedTaskIdFilter);
     let started = false;
@@ -315,6 +316,16 @@ function createTaskWorker({
         pollInFlight = true;
 
         try {
+            const modelAvailable = await hasUsableModel();
+
+            if (!modelAvailable) {
+                loggerInstance.warn(
+                    "Task worker paused: no usable free model available",
+                    { workerId }
+                );
+                return 0;
+            }
+
             const candidates = await prismaClient.agentTask.findMany(runnableTasksQuery());
             if (stopping || !Array.isArray(candidates)) return 0;
 
