@@ -1,57 +1,64 @@
 
 const prisma = require("../database/prismaClient");
+const getAllModels = require("./modelDiscovery");
+const filterFreeModels = require("./freeModelFilter");
 
 async function getModelStats() {
-    const totalModels = await prisma.aIModel.count();
+    const allModels = await getAllModels();
+    const freeModels = filterFreeModels(allModels);
 
-    const latestChecks = await prisma.modelCheck.findMany({
-        distinct: ["aiModelId"],
-        orderBy: {
-            checkedAt: "desc"
-        },
-        include: {
-            aiModel: {
-                select: {
-                    provider: true
+    const latestChecks = await Promise.all(
+        freeModels.map(async model => {
+            const savedModel = await prisma.aIModel.findUnique({
+                where: {
+                    provider_modelId: {
+                        provider: model.provider,
+                        modelId: model.id
+                    }
+                },
+                include: {
+                    checks: {
+                        orderBy: { checkedAt: "desc" },
+                        take: 1
+                    }
                 }
-            }
-        }
-    });
+            });
 
-    const availableModels = latestChecks.filter(
-        check => check.available === true
-    ).length;
-
-    const unavailableModels = latestChecks.filter(
-        check => check.available === false
-    ).length;
+            return {
+                provider: model.provider,
+                available: savedModel?.checks[0]?.available ?? null
+            };
+        })
+    );
 
     const providerStats = {};
 
     for (const check of latestChecks) {
-        const provider = check.aiModel.provider;
-
-        if (!providerStats[provider]) {
-            providerStats[provider] = {
+        if (!providerStats[check.provider]) {
+            providerStats[check.provider] = {
                 total: 0,
                 available: 0,
                 unavailable: 0
             };
         }
 
-        providerStats[provider].total++;
+        providerStats[check.provider].total++;
 
-        if (check.available) {
-            providerStats[provider].available++;
-        } else {
-            providerStats[provider].unavailable++;
+        if (check.available === true) {
+            providerStats[check.provider].available++;
+        } else if (check.available === false) {
+            providerStats[check.provider].unavailable++;
         }
     }
 
     return {
-        totalModels,
-        availableModels,
-        unavailableModels,
+        totalModels: freeModels.length,
+        availableModels: latestChecks.filter(
+            check => check.available === true
+        ).length,
+        unavailableModels: latestChecks.filter(
+            check => check.available === false
+        ).length,
         providerCount: Object.keys(providerStats).length,
         providerStats
     };
