@@ -62,11 +62,14 @@ async function readTaskAction(response, fallbackMessage) {
 }
 
 export async function uploadTaskAttachment(id, file) {
-    const content = await file.text();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    const contentBase64 = btoa(binary);
     const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/attachments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: file.name, content, contentType: file.type || "text/plain" })
+        body: JSON.stringify({ name: file.name, contentBase64, contentType: file.type || "application/octet-stream" })
     });
     const data = await readResponse(response, "Failed to upload task attachment.");
     return data.task;

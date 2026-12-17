@@ -772,24 +772,30 @@ function Tasks() {
 
                         <label htmlFor="task-files">Documents (optional)</label>
                         <input id="task-files" name="files" type="file" multiple
-                            accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json"
+                            accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,text/plain,text/markdown,text/csv,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                             onChange={event => {
                                 const files = Array.from(event.target.files || []);
+                                if (files.some(file => !/\.(txt|md|csv|json|pdf|docx|xlsx)$/i.test(file.name))) {
+                                    setFormError("Supported: TXT, MD, CSV, JSON, PDF, DOCX and XLSX.");
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
                                 if (files.length > 5) {
                                     setFormError("Choose no more than 5 documents.");
                                     setSelectedFiles([]);
                                     event.target.value = "";
                                     return;
                                 }
-                                const oversized = files.find(file => file.size > 20000);
+                                const oversized = files.find(file => file.size > 500 * 1024);
                                 if (oversized) {
-                                    setFormError(`${oversized.name} exceeds the 20 KB file limit.`);
+                                    setFormError(`${oversized.name} exceeds the 500 KB upload limit.`);
                                     setSelectedFiles([]);
                                     event.target.value = "";
                                     return;
                                 }
-                                if (files.reduce((total, file) => total + file.size, 0) > 50000) {
-                                    setFormError("All selected documents together must stay under 50 KB.");
+                                if (files.reduce((total, file) => total + file.size, 0) > 700 * 1024) {
+                                    setFormError("All selected files together must stay under 700 KB.");
                                     setSelectedFiles([]);
                                     event.target.value = "";
                                     return;
@@ -798,7 +804,7 @@ function Tasks() {
                                 setSelectedFiles(files);
                             }}
                         />
-                        <p className="task-form-note">Supported: TXT, Markdown, CSV and JSON. Maximum 5 files, 20,000 characters per file.</p>
+                        <p className="task-form-note">Supported: TXT, Markdown, CSV, JSON, PDF, Word (DOCX) and Excel (XLSX). Maximum 5 files, 500 KB per file; extracted text is limited to 20,000 characters per file.</p>
                         {selectedFiles.length > 0 && <ul className="task-attachment-preview">
                             {selectedFiles.map(file => <li key={file.name}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}
                         </ul>}
