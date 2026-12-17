@@ -222,13 +222,13 @@ test("extracts OCR text from supported image formats", async () => {
     const extract = createTaskDocumentExtractor({
         recognizeImage: async buffer => {
             seen.push(buffer);
-            return "  OCR extracted text\\r\\nfrom image  ";
+            return "  OCR extracted text\r\nfrom image  ";
         }
     });
 
     for (const [name, buffer] of cases) {
         const result = await extract({ name, contentBase64: encoded(buffer) });
-        assert.equal(result.content, "OCR extracted text\\nfrom image");
+        assert.equal(result.content, "OCR extracted text\nfrom image");
         assert.match(result.contentType, /^image\\//);
     }
     assert.equal(seen.length, cases.length);
@@ -243,7 +243,7 @@ test("rejects image data whose signature does not match the extension", async ()
 });
 
 test("rejects images when OCR returns no readable text", async () => {
-    const extract = createTaskDocumentExtractor({ recognizeImage: async () => "  \\n " });
+    const extract = createTaskDocumentExtractor({ recognizeImage: async () => "  \n " });
     await assert.rejects(
         extract({ name: "blank.png", contentBase64: encoded(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) }),
         /No readable text/
