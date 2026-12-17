@@ -788,6 +788,12 @@ function Tasks() {
                                     event.target.value = "";
                                     return;
                                 }
+                                if (files.reduce((total, file) => total + file.size, 0) > 50000) {
+                                    setFormError("All selected documents together must stay under 50 KB.");
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
                                 setFormError("");
                                 setSelectedFiles(files);
                             }}
