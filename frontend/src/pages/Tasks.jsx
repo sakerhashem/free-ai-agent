@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask } from "../services/taskService";
+import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 
@@ -108,6 +108,7 @@ function Tasks() {
     const [selectedTask, setSelectedTask] = useState(null);
     const [title, setTitle] = useState("");
     const [description, setDescription] = useState("");
+    const [selectedFiles, setSelectedFiles] = useState([]);
     const [priority, setPriority] = useState("0");
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -236,12 +237,15 @@ function Tasks() {
                 description: description.trim(),
                 priority: Number(priority)
             });
-            setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
+            let createdTask = task;
+            for (const file of selectedFiles) createdTask = await uploadTaskAttachment(task.id, file);
+            setTasks(current => [createdTask, ...current.filter(existing => existing.id !== createdTask.id)]);
             setSelectedId(task.id);
-            setSelectedTask(task);
+            setSelectedTask(createdTask);
             setTitle("");
             setDescription("");
             setPriority("0");
+            setSelectedFiles([]);
         } catch (createError) {
             setFormError(createError.message);
         } finally {
@@ -751,6 +755,16 @@ function Tasks() {
                             onChange={event => setDescription(event.target.value)}
                             placeholder="Describe what you want the agent to do and what a useful result should contain. It can be research, planning, analysis, or another supported task."
                         />
+
+                        <label htmlFor="task-files">Documents (optional)</label>
+                        <input id="task-files" name="files" type="file" multiple
+                            accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json"
+                            onChange={event => setSelectedFiles(Array.from(event.target.files || []))}
+                        />
+                        <p className="task-form-note">Supported: TXT, Markdown, CSV and JSON. Maximum 5 files, 20,000 characters per file.</p>
+                        {selectedFiles.length > 0 && <ul className="task-attachment-preview">
+                            {selectedFiles.map(file => <li key={file.name}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}
+                        </ul>}
 
                         <label htmlFor="task-priority">Priority</label>
                         <select id="task-priority" name="priority" value={priority} onChange={event => setPriority(event.target.value)}>
