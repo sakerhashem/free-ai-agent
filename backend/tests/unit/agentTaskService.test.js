@@ -149,3 +149,22 @@ test("does not let cancellation overwrite a task that completed concurrently", a
     assert.equal(outcome.kind, "already_finished");
     assert.equal(db.state.task.status, "completed");
 });
+
+test("hides attachment contents from task detail and list responses", async () => {
+    const db = makeDb({
+        id: "task-with-file",
+        status: "queued",
+        attachments: [{
+            id: "file-1",
+            name: "brief.txt",
+            content: "Private document contents",
+            characterCount: 25
+        }]
+    });
+    const service = createAgentTaskService({ prismaClient: db });
+    const detail = await service.getAgentTask("task-with-file");
+    const list = await service.getAgentTasks();
+    assert.deepEqual(detail.attachments, [{ id: "file-1", name: "brief.txt", characterCount: 25 }]);
+    assert.deepEqual(list[0].attachments, detail.attachments);
+    assert.equal(JSON.stringify(detail).includes("Private document contents"), false);
+});
