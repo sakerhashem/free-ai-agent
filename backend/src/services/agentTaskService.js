@@ -45,7 +45,11 @@ function sanitizeTaskAttachments(task) {
     if (!task || !Array.isArray(task.attachments)) return task;
     return {
         ...task,
-        attachments: task.attachments.map(({ content, ...metadata }) => metadata)
+        attachments: task.attachments.map(file => {
+            if (!file || typeof file !== "object") return file;
+            const { content, ...metadata } = file;
+            return metadata;
+        })
     };
 }
 
@@ -128,7 +132,7 @@ async function cancelAgentTask(id) {
         if (TERMINAL_STATUSES.includes(task.status)) {
             return {
                 kind: "already_finished",
-                task
+                task: sanitizeTaskAttachments(task)
             };
         }
 
@@ -163,7 +167,7 @@ async function cancelAgentTask(id) {
         });
 
         const updatedTask = await transaction.agentTask.findUnique({ where: { id } });
-        return { kind: "cancelled", task: updatedTask };
+        return { kind: "cancelled", task: sanitizeTaskAttachments(updatedTask) };
     });
 }
 
