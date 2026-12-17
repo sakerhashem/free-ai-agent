@@ -1,3 +1,4 @@
+
 const prisma = require("../database/prismaClient");
 const getAllModels = require("./modelDiscovery");
 const filterFreeModels = require("./freeModelFilter");
@@ -6,8 +7,8 @@ async function getFreeModelsWithStatus() {
     const allModels = await getAllModels();
     const freeModels = filterFreeModels(allModels);
 
-    const modelsWithStatus = await Promise.all(
-        freeModels.map(async (model) => {
+    return Promise.all(
+        freeModels.map(async model => {
             const savedModel = await prisma.aIModel.findUnique({
                 where: {
                     provider_modelId: {
@@ -17,9 +18,7 @@ async function getFreeModelsWithStatus() {
                 },
                 include: {
                     checks: {
-                        orderBy: {
-                            checkedAt: "desc"
-                        },
+                        orderBy: { checkedAt: "desc" },
                         take: 1
                     }
                 }
@@ -30,12 +29,13 @@ async function getFreeModelsWithStatus() {
             return {
                 ...model,
                 available: latestCheck?.available ?? null,
-                status: latestCheck?.status ?? "not_checked"
+                status: latestCheck?.status ?? "not_checked",
+                error: latestCheck?.error ?? null,
+                httpStatus: latestCheck?.httpStatus ?? null,
+                checkedAt: latestCheck?.checkedAt ?? null
             };
         })
     );
-
-    return modelsWithStatus;
 }
 
 module.exports = getFreeModelsWithStatus;

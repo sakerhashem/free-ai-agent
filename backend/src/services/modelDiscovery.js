@@ -2,7 +2,6 @@
 const getGeminiModels = require("../providers/geminiModels");
 const getGroqModels = require("../providers/groqModels");
 const getOpenRouterModels = require("../providers/openrouterModels");
-const getNvidiaModels = require("../providers/nvidiaModels");
 const getProviderPricingStatus = require("./providerPricing");
 const { logger } = require("./logger");
 
@@ -47,10 +46,6 @@ async function getAllModels() {
         {
             name: "OpenRouter",
             getModels: getOpenRouterModels
-        },
-        {
-            name: "NVIDIA",
-            getModels: getNvidiaModels
         }
     ];
 
