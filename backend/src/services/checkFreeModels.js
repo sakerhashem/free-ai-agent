@@ -56,9 +56,19 @@ function shouldSkipCheck(model, previousCheck, now) {
         return true;
     }
 
-    if (
+    const isOpenRouterRateLimit =
         model.provider === "OpenRouter" &&
+        previousCheck.httpStatus === 429;
+
+    const isGeminiQuotaLimit =
+        model.provider === "Gemini" &&
         previousCheck.httpStatus === 429 &&
+        /quota|resource_exhausted|daily limit|per day/i.test(
+            previousCheck.error || ""
+        );
+
+    if (
+        (isOpenRouterRateLimit || isGeminiQuotaLimit) &&
         age < RATE_LIMIT_CACHE_DURATION
     ) {
         return true;
