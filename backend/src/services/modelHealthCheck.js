@@ -167,24 +167,37 @@ async function checkModelHealth(model) {
                 headers["X-OpenRouter-Title"] = "Free AI Agent";
             }
 
+            const requestBody = {
+                model: modelId,
+                messages: [
+                    {
+                        role: "user",
+                        content: "Reply with OK"
+                    }
+                ],
+                temperature: 0
+            };
+
+            if (provider === "Groq") {
+                requestBody.max_completion_tokens = 64;
+
+                if (modelId.startsWith("openai/gpt-oss-")) {
+                    requestBody.include_reasoning = false;
+                    requestBody.reasoning_effort = "low";
+                }
+            } else {
+                requestBody.max_tokens = 10;
+            }
+
             response = await axios.post(
                 config.url(modelId),
-                {
-                    model: modelId,
-                    messages: [
-                        {
-                            role: "user",
-                            content: "Reply with OK"
-                        }
-                    ],
-                    max_tokens: 10,
-                    temperature: 0
-                },
+                requestBody,
                 {
                     headers,
                     timeout: 20000
                 }
             );
+
         }
 
         validateResponse(provider, response.data);
