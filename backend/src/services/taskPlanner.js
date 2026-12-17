@@ -2,12 +2,14 @@ const prisma = require("../database/prismaClient");
 const askAgent = require("./aiAgent");
 const { logger } = require("./logger");
 const { SAFE_TOOLS, validateSearchInput } = require("./taskTools");
+const { classifyTaskIntent } = require("./taskClassifier");
+const { normalizeStepDependencies } = require("./taskDependencies");
 
 const ALLOWED_TOOL_NAMES = Object.freeze(Object.keys(SAFE_TOOLS));
 
 const PLANNER_SYSTEM_INSTRUCTION = `You are a task planning assistant. Create a safe, practical plan for the user's task.
-Return only valid JSON with this shape: {"steps":[{"stepNumber":1,"title":"...","description":"...","toolName":"web_search"}]}
-Create between 1 and 20 steps in execution order. Each step must have a sequential stepNumber starting at 1, a concise title, an actionable description, and a required toolName selected from this exact allowlist: ${ALLOWED_TOOL_NAMES.map(name => `"${name}"`).join(", ")}.
+Return only valid JSON with this shape: {"steps":[{"stepNumber":1,"title":"...","description":"...","toolName":"web_search","dependsOn":[]}]}
+Create between 1 and 20 steps. Each step must have a sequential stepNumber starting at 1, a concise title, an actionable description, and a required toolName selected from this exact allowlist: ${ALLOWED_TOOL_NAMES.map(name => `"${name}"`).join(", ")}. Each step must also have a dependsOn array containing the step numbers that must finish first. Use an empty array when a step has no prerequisites. Dependencies may reference only earlier steps, must not contain duplicates, and must not reference the current step or a later step. Independent steps should have no dependency on each other.
 Use "web_search" only for read-only lookup of current public websites. Its description must be exactly one concrete, focused search query of at most 300 characters after whitespace normalization. Never put the full task description, instructions, or a paragraph in a query. Preserve key names, platforms, products, and geographic context. Split distinct research facets into separate targeted web_search steps rather than combining them into a long query. Avoid generic queries such as "find sources" or "research this topic". Follow searches with "analyze_text" steps whose descriptions explain how to organize or compare the findings; stored search results from earlier steps will be supplied automatically. Use "analyze_text" only for local text analysis, comparison, extraction, and organizing findings. Every returned step must have a valid toolName; never omit it, set it to null, or invent an alias. If the task cannot be safely represented using these tools, return {"steps":[]} so the plan is rejected. Never provide tool input, code, shell commands, URLs to fetch, or instructions to call arbitrary services. Do not claim to execute steps. Never include live trading, purchases, publishing, sending messages, or other consequential external actions as executable steps; describe research or preparation only and flag that human approval will be needed before such actions.`;
 
 function parsePlanResponse(response) {
@@ -64,6 +66,8 @@ function parsePlanResponse(response) {
             );
         }
 
+        const dependsOn = normalizeStepDependencies(step.dependsOn, step.stepNumber);
+
         let description = step.description.trim();
         if (step.toolName === "web_search") {
             try {
@@ -80,6 +84,7 @@ function parsePlanResponse(response) {
             title: step.title.trim(),
             description,
             toolName: step.toolName,
+            dependsOn: [...dependsOn],
             status: "pending"
         };
     });
@@ -87,9 +92,9 @@ function parsePlanResponse(response) {
 
 function createTaskPlanner({
     prismaClient = prisma,
-    generatePlan = async (task, { correction } = {}) => askAgent(
+    generatePlan = async (task, { correction, taskClassification } = {}) => askAgent(
         [
-            { role: "user", content: `Task title: ${task.title}\n\nTask description:\n${task.description}` },
+            { role: "user", content: `Task title: ${task.title}\n\nTask description:\n${task.description}\n\nDetected task category: ${taskClassification?.category || "general"}. Treat this as routing guidance, not as a restriction; choose the safest available tools that actually fit the request.` },
             ...(correction ? [{ role: "user", content: correction }] : [])
         ],
         { systemInstruction: PLANNER_SYSTEM_INSTRUCTION, maxTokens: 2000 }
@@ -192,18 +197,21 @@ function createTaskPlanner({
         }
 
         try {
-            let generationResult = await generatePlan(currentTask);
+            const taskClassification = classifyTaskIntent(currentTask);
+            let generationResult = await generatePlan(currentTask, { taskClassification });
             let steps;
             try {
                 steps = parsePlanResponse(generationResult);
             } catch (error) {
                 if (error?.code !== "PLANNER_INVALID_SEARCH_QUERY") throw error;
                 generationResult = await generatePlan(currentTask, {
+                    taskClassification,
                     correction: "The previous plan was rejected because a web_search query was empty, unsafe, or longer than 300 characters. Generate a complete replacement plan. Each web_search description must be one concrete query of 1 to 300 characters, preserving key subject, platform, and location terms. Split separate research questions into separate steps; do not repeat the invalid long description."
                 });
                 steps = parsePlanResponse(generationResult);
             }
             const plan = {
+                taskClassification,
                 steps,
                 ...(typeof generationResult?.provider === "string"
                     ? { provider: generationResult.provider }
@@ -224,6 +232,7 @@ function createTaskPlanner({
                         title: step.title,
                         description: step.description,
                         toolName: step.toolName,
+                        dependsOn: step.dependsOn,
                         status: step.status
                     }))
                 });

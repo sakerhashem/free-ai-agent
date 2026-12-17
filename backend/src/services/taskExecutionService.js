@@ -9,6 +9,7 @@ const {
     REPORT_FORMAT_V2
 } = require("./taskResultValidation");
 const { logger } = require("./logger");
+const { getStepDependencyError } = require("./taskDependencies");
 const {
     calculateRetryDelay,
     classifyExternalError,
@@ -165,6 +166,8 @@ function buildAnalysisText(task, step) {
     }
     return truncateToCodeUnitBudget(text, MAX_ANALYSIS_INPUT_CHARS);
 }
+
+
 
 function createTaskExecutionService({
     prismaClient = prisma,
@@ -631,6 +634,10 @@ function createTaskExecutionService({
             // Validate every remaining step before the first tool call. A corrupt or
             // legacy plan must not partially execute before its invalid step is found.
             executionStage = "step_preflight";
+            const dependencyError = getStepDependencyError(task.steps);
+            if (dependencyError) {
+                return await failTask(task, workerId, dependencyError, null, "permanent");
+            }
             for (const step of task.steps) {
                 if (step.status === "completed") continue;
                 try {
@@ -657,6 +664,21 @@ function createTaskExecutionService({
 
                 if (step.status === "completed") continue;
                 if (step.status === "cancelled") return response("cancelled", taskId);
+                const dependencies = step.dependsOn ?? [];
+                const incompleteDependency = dependencies.find(dependencyNumber =>
+                    !latestTask.steps.some(candidate =>
+                        candidate.stepNumber === dependencyNumber && candidate.status === "completed"
+                    )
+                );
+                if (incompleteDependency !== undefined) {
+                    return await failTask(
+                        latestTask,
+                        workerId,
+                        `Step ${step.stepNumber} cannot run before dependency step ${incompleteDependency} is completed.`,
+                        step,
+                        "permanent"
+                    );
+                }
                 if (!["pending", "retrying", "awaiting_approval", "running", "failed"].includes(step.status)) {
                 return await failTask(task, workerId, `Unsupported step status: ${step.status}`, step, "permanent");
                 }
@@ -848,3 +870,4 @@ module.exports.createTaskExecutionService = createTaskExecutionService;
 module.exports.LEASE_DURATION_MS = LEASE_DURATION_MS;
 module.exports.buildAnalysisText = buildAnalysisText;
 module.exports.MAX_ANALYSIS_INPUT_CHARS = MAX_ANALYSIS_INPUT_CHARS;
+module.exports.getStepDependencyError = getStepDependencyError;

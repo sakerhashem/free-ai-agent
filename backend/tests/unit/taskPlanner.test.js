@@ -116,8 +116,9 @@ test("validates and saves a plan before marking the task planned", async () => {
     const prismaClient = createFakePrisma();
     const planner = createTaskPlanner({
         prismaClient,
-        generatePlan: async task => {
+        generatePlan: async (task, options) => {
             assert.equal(task.id, "task-1");
+            assert.equal(options.taskClassification.category, "research");
             return validResponse;
         },
         loggerInstance: silentLogger
@@ -130,9 +131,33 @@ test("validates and saves a plan before marking the task planned", async () => {
     assert.equal(prismaClient.steps.length, 2);
     assert.equal(prismaClient.steps[0].status, "pending");
     assert.equal(prismaClient.steps[0].toolName, "web_search");
+    assert.deepEqual(prismaClient.steps[0].dependsOn, []);
     assert.equal(prismaClient.steps[1].toolName, "analyze_text");
+    assert.deepEqual(prismaClient.steps[1].dependsOn, []);
     assert.equal(prismaClient.task.plan.steps.length, 2);
+    assert.equal(prismaClient.task.plan.taskClassification.category, "research");
     assert.equal(prismaClient.task.attempts, 0);
+});
+
+
+test("preserves explicit dependencies between plan steps", () => {
+    const steps = parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Search", description: "Belgian marketplace seller fees", toolName: "web_search", dependsOn: [] },
+        { stepNumber: 2, title: "Compare", description: "Compare the gathered fees", toolName: "analyze_text", dependsOn: [1] },
+        { stepNumber: 3, title: "Prepare summary", description: "Organize the comparison", toolName: "analyze_text", dependsOn: [1, 2] }
+    ] }));
+
+    assert.deepEqual(steps.map(step => step.dependsOn), [[], [1], [1, 2]]);
+});
+
+test("rejects forward, self, duplicate, and malformed dependencies", () => {
+    const invalidDependencies = [[3], [2], [1, 1], ["1"], null];
+    for (const dependsOn of invalidDependencies) {
+        assert.throws(() => parsePlanResponse(JSON.stringify({ steps: [
+            { stepNumber: 1, title: "First", description: "First step", toolName: "analyze_text" },
+            { stepNumber: 2, title: "Second", description: "Second step", toolName: "analyze_text", dependsOn }
+        ] })), /invalid dependencies/i);
+    }
 });
 
 test("accepts a web_search query of exactly 300 characters", () => {

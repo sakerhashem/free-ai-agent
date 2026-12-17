@@ -132,6 +132,7 @@ model AgentTaskStep {
   title            String
   description      String
   toolName         String?
+  dependsOn        Int[]     @default([])
 
   status           String    @default("pending")
   input            Json?
