@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createTaskExecutionService } = require("../../src/services/taskExecutionService");
+const { createTaskExecutionService, buildAnalysisText } = require("../../src/services/taskExecutionService");
 const { SAFE_TOOLS, createWebSearch } = require("../../src/services/taskTools");
 const { buildClaimEvidenceSnapshot } = require("../../src/services/taskReportService");
 const {
@@ -894,4 +894,19 @@ test("completed task with pending steps or missing report output is an integrity
     assert.match(outcome.error, /step 1 with status pending/i);
     assert.deepEqual(db.state.task, beforeTask);
     assert.deepEqual(db.state.steps[0], beforeStep);
+});
+
+test("includes attached document text as untrusted context for analysis steps", () => {
+    const input = buildAnalysisText({
+        id: "task-1",
+        title: "Review project brief",
+        description: "Extract requirements from the attached brief.",
+        attachments: [{ name: "brief.md", content: "The project must support offline progress tracking." }]
+    }, {
+        stepNumber: 1,
+        description: "Extract the key project requirements."
+    });
+    assert.match(input, /brief\.md/);
+    assert.match(input, /offline progress tracking/);
+    assert.match(input, /untrusted reference data/);
 });
