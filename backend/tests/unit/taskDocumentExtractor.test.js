@@ -5,7 +5,8 @@ const ExcelJS = require("exceljs-community");
 const {
     extractTaskAttachment,
     MAX_EXTRACTED_CHARS,
-    MAX_UPLOAD_BYTES
+    MAX_UPLOAD_BYTES,
+    createTaskDocumentExtractor
 } = require("../../src/services/taskDocumentExtractor");
 
 function encoded(value) {
@@ -206,5 +207,55 @@ test("rejects files that contain no readable text", async () => {
     await assert.rejects(
         extractTaskAttachment({ name: "empty.txt", content: " \n\t " }),
         /No readable text/
+    );
+});
+
+
+test("extracts OCR text from supported image formats", async () => {
+    const cases = [
+        ["scan.jpg", Buffer.from([0xff, 0xd8, 0xff, 0x00])],
+        ["scan.jpeg", Buffer.from([0xff, 0xd8, 0xff, 0x00])],
+        ["scan.png", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])],
+        ["scan.webp", Buffer.from("RIFF0000WEBP", "ascii")]
+    ];
+    const seen = [];
+    const extract = createTaskDocumentExtractor({
+        recognizeImage: async buffer => {
+            seen.push(buffer);
+            return "  OCR extracted text\\r\\nfrom image  ";
+        }
+    });
+
+    for (const [name, buffer] of cases) {
+        const result = await extract({ name, contentBase64: encoded(buffer) });
+        assert.equal(result.content, "OCR extracted text\\nfrom image");
+        assert.match(result.contentType, /^image\\//);
+    }
+    assert.equal(seen.length, cases.length);
+});
+
+test("rejects image data whose signature does not match the extension", async () => {
+    const extract = createTaskDocumentExtractor({ recognizeImage: async () => "should not run" });
+    await assert.rejects(
+        extract({ name: "fake.png", contentBase64: encoded("not an image") }),
+        /does not match/
+    );
+});
+
+test("rejects images when OCR returns no readable text", async () => {
+    const extract = createTaskDocumentExtractor({ recognizeImage: async () => "  \\n " });
+    await assert.rejects(
+        extract({ name: "blank.png", contentBase64: encoded(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) }),
+        /No readable text/
+    );
+});
+
+test("rejects image OCR output beyond the extraction limit", async () => {
+    const extract = createTaskDocumentExtractor({
+        recognizeImage: async () => "x".repeat(MAX_EXTRACTED_CHARS + 1)
+    });
+    await assert.rejects(
+        extract({ name: "large.jpg", contentBase64: encoded(Buffer.from([0xff, 0xd8, 0xff])) }),
+        /exceeds 20,000 characters/
     );
 });
