@@ -11,7 +11,9 @@ const { logger } = require("./logger");
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
 function annotateTaskIntegrity(task, loggerInstance = logger) {
-    if (!task || task.status !== "completed") return task;
+    if (!task) return task;
+    task = sanitizeTaskAttachments(task);
+    if (task.status !== "completed") return task;
     let error;
     let legacyUnverified = false;
     try {
@@ -145,7 +147,7 @@ async function cancelAgentTask(id) {
             if (TERMINAL_STATUSES.includes(latestTask.status)) {
                 return { kind: "already_finished", task: annotateTaskIntegrity(latestTask, loggerInstance) };
             }
-            return { kind: "in_progress", task: latestTask };
+            return { kind: "in_progress", task: sanitizeTaskAttachments(latestTask) };
         }
 
         await transaction.agentTaskStep.updateMany({
@@ -233,10 +235,10 @@ async function retryAgentTask(id) {
 
         return {
             kind: "retried",
-            task: await transaction.agentTask.findUnique({
+            task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({
                 where: { id },
                 include: { steps: { orderBy: { stepNumber: "asc" } } }
-            })
+            }))
         };
     });
 }
@@ -374,7 +376,7 @@ async function deleteAgentTask(id) {
             where: { id }
         });
 
-        return { kind: "deleted", task };
+        return { kind: "deleted", task: sanitizeTaskAttachments(task) };
     });
 }
 
