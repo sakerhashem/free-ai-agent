@@ -775,7 +775,7 @@ function Tasks() {
                             accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,text/plain,text/markdown,text/csv,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                             onChange={event => {
                                 const files = Array.from(event.target.files || []);
-                                if (files.some(file => !/\\.(txt|md|csv|json|pdf|docx|xlsx)$/i.test(file.name))) {
+                                if (files.some(file => !/\.(txt|md|csv|json|pdf|docx|xlsx)$/i.test(file.name))) {
                                     setFormError("Supported: TXT, MD, CSV, JSON, PDF, DOCX and XLSX.");
                                     setSelectedFiles([]);
                                     event.target.value = "";
