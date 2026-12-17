@@ -37,6 +37,9 @@ require("dotenv").config();
 // Create Express application
 const app = express();
 
+// Trust the Render reverse proxy
+app.set("trust proxy", 1);
+
 // Security middleware configuration
 const {
     securityHeaders,
