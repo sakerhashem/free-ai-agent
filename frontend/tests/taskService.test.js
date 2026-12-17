@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { getTask } from '../src/services/taskService.js';
+import { executeTask, getTask, planTask } from '../src/services/taskService.js';
 
 test('getTask returns task object on HTTP 409', async () => {
   const originalFetch = globalThis.fetch;
@@ -31,4 +31,33 @@ test('getTask returns task object on HTTP 409', async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('planTask posts to the plan endpoint and returns the planned task', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /\/tasks\/task-123\/plan$/);
+    assert.equal(options.method, 'POST');
+    return { ok: true, async json() { return { success: true, message: 'Task plan created successfully.', task: { id: 'task-123', status: 'planned' } }; } };
+  };
+  try {
+    const result = await planTask('task-123');
+    assert.equal(result.success, true);
+    assert.equal(result.task.status, 'planned');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('executeTask preserves task data from a non-success response', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /\/tasks\/task-456\/execute$/);
+    assert.equal(options.method, 'POST');
+    return { ok: false, status: 409, async json() { return { success: false, message: 'Task is already being executed.', task: { id: 'task-456', status: 'running' } }; } };
+  };
+  try {
+    const result = await executeTask('task-456');
+    assert.equal(result.success, false);
+    assert.equal(result.message, 'Task is already being executed.');
+    assert.equal(result.task.status, 'running');
+  } finally { globalThis.fetch = originalFetch; }
 });
