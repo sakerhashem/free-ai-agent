@@ -11,7 +11,6 @@ const getNvidiaModels = require("./providers/nvidiaModels");
 const getAllModels = require("./services/modelDiscovery");
 const filterFreeModels = require("./services/freeModelFilter");
 const checkModelHealth = require("./services/modelHealthCheck");
-const checkFreeModels = require("./services/checkFreeModels");
 const selectBestModel = require("./services/selectBestModel");
 const getModelStatistics = require("./services/modelStatistics");
 const askAgent = require("./services/aiAgent");
@@ -20,7 +19,7 @@ const createEmbeddedTaskWorker = require("./services/embeddedTaskWorker");
 const express = require("express");
 const getModelHistory = require("./services/modelHistory");
 const getModelStats = require("./services/modelStats");
-const { refreshAvailableModels } = require("./services/modelCache");
+const { getAvailableModels, refreshAvailableModels } = require("./services/modelCache");
 const getFreeModelsWithStatus = require("./services/modelList");
 const getBenchmarkHistory = require("./services/benchmarkHistory");
 const getAggregatedBenchmarks = require("./services/benchmarkAggregation");
@@ -377,7 +376,7 @@ app.post("/api/models/health", operationLimiter, async (req, res) => {
 
 app.get("/api/models/check-free", operationLimiter, async (req, res) => {
     try {
-        const results = await checkFreeModels();
+        const results = await getAvailableModels();
 
         const availableModels = results.filter(
             model => model.available
@@ -403,7 +402,7 @@ app.get("/api/models/check-free", operationLimiter, async (req, res) => {
 
 app.get("/api/models/best", async (req, res) => {
     try {
-        const models = await checkFreeModels();
+        const models = await getAvailableModels();
 
         const bestModel = selectBestModel(models);
 
@@ -429,7 +428,6 @@ app.get("/api/models/best", async (req, res) => {
         });
     }
 });
-
 
 app.post("/api/agent/ask", aiLimiter, async (req, res) => {
     try {
