@@ -1,53 +1,159 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+
 import {
     getRenderableTaskReport,
     getReportClaim,
     safeSourceUrl
 } from "./taskReport.js";
 
-test("renders legacy v1 reports only when backend integrity is valid", () => {
-    const report = { format: "task-final-report-v1", findings: [] };
-    assert.equal(getRenderableTaskReport({ result: report, integrity: { valid: true } }), report);
-    assert.equal(getRenderableTaskReport({ result: report, integrity: { valid: false } }), null);
-    assert.equal(getRenderableTaskReport({
-        result: report,
-        integrity: { valid: false, status: "legacy-unverified" }
-    }), report);
+test("renders legacy v1 reports only with valid or explicitly legacy integrity", () => {
+    const report = {
+        format: "task-final-report-v1",
+        findings: []
+    };
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: report,
+            integrity: { valid: true }
+        }),
+        report
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: report,
+            integrity: {
+                valid: false,
+                status: "legacy-unverified"
+            }
+        }),
+        report
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: report,
+            integrity: { valid: false }
+        }),
+        null
+    );
+
+    assert.equal(
+        getRenderableTaskReport({ result: report }),
+        null
+    );
 });
 
-test("renders v2 only with the verified format shape and valid backend integrity", () => {
+test("renders v2 only with valid backend integrity and the required structure", () => {
     const report = {
         format: "task-final-report-v2",
         claimEvidenceVersion: 2,
         claimEvidence: [],
-        claimEvidenceSnapshot: { sources: [], claimEvidenceHmac: "a".repeat(64) }
+        claimEvidenceSnapshot: {
+            sources: [],
+            claimEvidenceHmac: "a".repeat(64)
+        }
     };
-    assert.equal(getRenderableTaskReport({ result: report, integrity: { valid: true } }), report);
-    assert.equal(getRenderableTaskReport({ result: report, integrity: { valid: false } }), null);
-    assert.equal(getRenderableTaskReport({
-        result: report,
-        integrity: { valid: false, status: "legacy-unverified" }
-    }), report);
-    assert.equal(getRenderableTaskReport({
-        result: { ...report, taskId: "task-a" },
-        integrity: { valid: false, status: "legacy-unverified" }
-    }), null);
-    assert.equal(getRenderableTaskReport({
-        result: { ...report, format: "task-final-report-v3" },
-        integrity: { valid: true }
-    }), null);
-    assert.equal(getRenderableTaskReport({
-        result: { ...report, claimEvidence: undefined },
-        integrity: { valid: true }
-    }), null);
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: report,
+            integrity: { valid: true }
+        }),
+        report
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: report,
+            integrity: { valid: false }
+        }),
+        null
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: report,
+            integrity: {
+                valid: false,
+                status: "legacy-unverified"
+            }
+        }),
+        null
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: { ...report, taskId: "task-a" },
+            integrity: {
+                valid: false,
+                status: "legacy-unverified"
+            }
+        }),
+        null
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: { ...report, format: "task-final-report-v3" },
+            integrity: { valid: true }
+        }),
+        null
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: { ...report, claimEvidence: undefined },
+            integrity: { valid: true }
+        }),
+        null
+    );
+
+    assert.equal(
+        getRenderableTaskReport({
+            result: {
+                ...report,
+                claimEvidenceSnapshot: {
+                    ...report.claimEvidenceSnapshot,
+                    claimEvidenceHmac: "invalid"
+                }
+            },
+            integrity: { valid: true }
+        }),
+        null
+    );
 });
 
 test("binds claim data to its exact report item and accepts only safe HTTP citations", () => {
-    const claim = { reportSection: "findings", reportIndex: 0 };
-    assert.equal(getReportClaim({ claimEvidence: [claim] }, "findings", 0), claim);
-    assert.equal(getReportClaim({ claimEvidence: [claim] }, "conclusions", 0), null);
-    assert.equal(safeSourceUrl("https://example.com/report"), "https://example.com/report");
-    assert.equal(safeSourceUrl("javascript:alert(1)"), null);
-    assert.equal(safeSourceUrl("https://user:pass@example.com"), null);
+    const claim = {
+        reportSection: "findings",
+        reportIndex: 0
+    };
+
+    assert.equal(
+        getReportClaim({ claimEvidence: [claim] }, "findings", 0),
+        claim
+    );
+
+    assert.equal(
+        getReportClaim({ claimEvidence: [claim] }, "conclusions", 0),
+        null
+    );
+
+    assert.equal(
+        safeSourceUrl("https://example.com/report"),
+        "https://example.com/report"
+    );
+
+    assert.equal(
+        safeSourceUrl("javascript:alert(1)"),
+        null
+    );
+
+    assert.equal(
+        safeSourceUrl("https://user:pass@example.com"),
+        null
+    );
 });

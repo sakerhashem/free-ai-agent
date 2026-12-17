@@ -1,5 +1,5 @@
 
-const getAvailableModels = require("./modelCache");
+const { getAvailableModels } = require("./modelCache");
 const { isModelInCooldown } = require("./modelCooldown");
 
 async function hasUsableFreeModel() {
