@@ -54,6 +54,29 @@ export async function createTask({ title, description, priority }) {
     return data.task;
 }
 
+async function readTaskAction(response, fallbackMessage) {
+    let data = {};
+    try { data = (await response.json()) || {}; } catch { /* Use the fallback message. */ }
+    if (!response.ok && !data.task) throw new Error(data.message || fallbackMessage);
+    return { task: data.task || null, message: data.message || "", success: response.ok && data.success !== false };
+}
+
+export async function planTask(id) {
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/plan`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+    });
+    return readTaskAction(response, "Failed to create task plan.");
+}
+
+export async function executeTask(id) {
+    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/execute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+    });
+    return readTaskAction(response, "Failed to execute task.");
+}
+
 export async function retryTask(id) {
     const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/retry`, {
         method: "POST",
