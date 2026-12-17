@@ -30,6 +30,7 @@ const { createSecurityMiddleware } = require("./middleware/security");
 const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, deleteAgentTask, annotateTaskIntegrity } = require("./services/agentTaskService");
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
+const { addTaskAttachment } = require("./services/taskAttachmentService");
 
 require("dotenv").config();
 
@@ -733,6 +734,20 @@ app.post("/api/tasks", operationLimiter, async (req, res) => {
             success: false,
             message: "Failed to create task."
         });
+    }
+});
+
+// Attach a small text-based document before planning starts.
+app.post("/api/tasks/:id/attachments", operationLimiter, async (req, res) => {
+    try {
+        const result = await addTaskAttachment(req.params.id, req.body || {});
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Task not found." });
+        if (result.kind === "locked") return res.status(409).json({ success: false, message: "Attachments can only be added before task planning or execution.", task: result.task });
+        return res.status(201).json({ success: true, message: "Attachment added successfully.", task: result.task, attachment: result.attachment });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to attach document to agent task", { taskId: req.params.id, errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to add attachment." });
     }
 });
 
