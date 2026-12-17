@@ -42,7 +42,7 @@ function createTaskAttachmentService({ prismaClient = prisma } = {}) {
                 include: { steps: { orderBy: { stepNumber: "asc" } } }
             });
             const { content, ...metadata } = attachment;
-            return { kind: "attached", task: updated, attachment: metadata };
+            return { kind: "attached", task: { ...updated, attachments: [...attachments, metadata] }, attachment: metadata };
         });
     }
     return { addTaskAttachment };
