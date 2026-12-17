@@ -44,8 +44,8 @@ async function extractTaskAttachment(input = {}) {
     }
 
     let text;
-    if (TEXT_EXTENSIONS.has(extension) && typeof input.content === "string") {
-        text = input.content;
+    if (TEXT_EXTENSIONS.has(extension)) {
+        text = typeof input.content === "string" ? input.content : decodeUpload(input).toString("utf8");
     } else {
         const buffer = decodeUpload(input);
         if (extension === ".pdf") {
