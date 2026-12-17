@@ -10,7 +10,7 @@ function validateTaskAttachment({ name, content, contentType } = {}) {
     if (typeof name !== "string" || !name.trim() || name.length > 180) throw new TypeError("Attachment name must contain 1 to 180 characters.");
     const cleanName = name.trim().replace(/\\/g, "/").split("/").pop();
     const extension = cleanName.includes(".") ? cleanName.slice(cleanName.lastIndexOf(".")).toLowerCase() : "";
-    if (!ALLOWED_EXTENSIONS.has(extension)) throw new TypeError("Supported formats: TXT, Markdown, CSV, JSON, PDF, DOCX and XLSX.");
+    if (!ALLOWED_EXTENSIONS.has(extension)) throw new TypeError("Only TXT, Markdown, CSV, JSON, PDF, DOCX and XLSX files are supported.");
     if (typeof content !== "string" || !content.trim()) throw new TypeError("Attachment must contain readable text.");
     if (content.length > MAX_ATTACHMENT_CHARS) throw new TypeError("Each attachment is limited to 20,000 characters.");
     if (content.includes("\u0000")) throw new TypeError("Attachment contains binary or invalid text data.");
