@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { executeTask, getTask, planTask } from '../src/services/taskService.js';
+import { executeTask, getTask, planTask, uploadTaskAttachment } from '../src/services/taskService.js';
 
 test('getTask returns task object on HTTP 409', async () => {
   const originalFetch = globalThis.fetch;
@@ -59,5 +59,21 @@ test('executeTask preserves task data from a non-success response', async () => 
     assert.equal(result.success, false);
     assert.equal(result.message, 'Task is already being executed.');
     assert.equal(result.task.status, 'running');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('uploadTaskAttachment sends document text to the task attachment endpoint', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /\\/tasks\\/task-123\\/attachments$/);
+    assert.equal(options.method, 'POST');
+    const body = JSON.parse(options.body);
+    assert.equal(body.name, 'notes.txt');
+    assert.equal(body.content, 'Document text');
+    return { ok: true, async json() { return { success: true, task: { id: 'task-123', attachments: [{ name: 'notes.txt' }] } }; } };
+  };
+  try {
+    const task = await uploadTaskAttachment('task-123', { name: 'notes.txt', type: 'text/plain', async text() { return 'Document text'; } });
+    assert.equal(task.attachments[0].name, 'notes.txt');
   } finally { globalThis.fetch = originalFetch; }
 });
