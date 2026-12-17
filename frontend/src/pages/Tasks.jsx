@@ -237,11 +237,19 @@ function Tasks() {
                 description: description.trim(),
                 priority: Number(priority)
             });
-            let createdTask = task;
-            for (const file of selectedFiles) createdTask = await uploadTaskAttachment(task.id, file);
-            setTasks(current => [createdTask, ...current.filter(existing => existing.id !== createdTask.id)]);
+            setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
             setSelectedId(task.id);
+            let createdTask = task;
+            for (const file of selectedFiles) {
+                try {
+                    createdTask = await uploadTaskAttachment(task.id, file);
+                } catch (uploadError) {
+                    setFormError(`Task created, but ${file.name} could not be attached: ${uploadError.message}`);
+                    break;
+                }
+            }
             setSelectedTask(createdTask);
+            setTasks(current => current.map(existing => existing.id === task.id ? createdTask : existing));
             setTitle("");
             setDescription("");
             setPriority("0");
@@ -686,6 +694,12 @@ function Tasks() {
                                     )
                                 )}
 
+                                {Array.isArray(displayedTask.attachments) && displayedTask.attachments.length > 0 && (
+                                    <section className="task-attachments">
+                                        <h4>Attached documents</h4>
+                                        <ul>{displayedTask.attachments.map(file => <li key={file.id}>{file.name}</li>)}</ul>
+                                    </section>
+                                )}
                                 <div className="task-steps-heading">
                                     <h4>Plan steps</h4>
                                     <span>{steps.length} {steps.length === 1 ? "step" : "steps"}</span>
@@ -759,7 +773,24 @@ function Tasks() {
                         <label htmlFor="task-files">Documents (optional)</label>
                         <input id="task-files" name="files" type="file" multiple
                             accept=".txt,.md,.csv,.json,text/plain,text/markdown,text/csv,application/json"
-                            onChange={event => setSelectedFiles(Array.from(event.target.files || []))}
+                            onChange={event => {
+                                const files = Array.from(event.target.files || []);
+                                if (files.length > 5) {
+                                    setFormError("Choose no more than 5 documents.");
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
+                                const oversized = files.find(file => file.size > 20000);
+                                if (oversized) {
+                                    setFormError(`${oversized.name} exceeds the 20 KB file limit.`);
+                                    setSelectedFiles([]);
+                                    event.target.value = "";
+                                    return;
+                                }
+                                setFormError("");
+                                setSelectedFiles(files);
+                            }}
                         />
                         <p className="task-form-note">Supported: TXT, Markdown, CSV and JSON. Maximum 5 files, 20,000 characters per file.</p>
                         {selectedFiles.length > 0 && <ul className="task-attachment-preview">
