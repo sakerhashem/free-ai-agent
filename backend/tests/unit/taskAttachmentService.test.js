@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const { validateTaskAttachment, createTaskAttachmentService } = require("../../src/services/taskAttachmentService");
 
 test("accepts supported text documents and strips path components", () => {
-    const file = validateTaskAttachment({ name: "folder\\notes.md", content: "  Project notes\\r\\nSecond line  ", contentType: "text/markdown" });
+    const file = validateTaskAttachment({ name: "folder\\notes.md", content: "  Project notes\r\nSecond line  ", contentType: "text/markdown" });
     assert.equal(file.name, "notes.md");
-    assert.equal(file.content, "Project notes\\nSecond line");
+    assert.equal(file.content, "Project notes\nSecond line");
     assert.equal(file.characterCount, file.content.length);
 });
 test("rejects unsupported, empty and oversized documents", () => {
