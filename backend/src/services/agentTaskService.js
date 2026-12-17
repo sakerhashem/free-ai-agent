@@ -39,6 +39,14 @@ function annotateTaskIntegrity(task, loggerInstance = logger) {
     };
 }
 
+function sanitizeTaskAttachments(task) {
+    if (!task || !Array.isArray(task.attachments)) return task;
+    return {
+        ...task,
+        attachments: task.attachments.map(({ content, ...metadata }) => metadata)
+    };
+}
+
 function createAgentTaskService({ prismaClient = prisma, now = () => new Date(), loggerInstance = logger } = {}) {
 async function createAgentTask({ title, description, priority = 0 } = {}) {
     if (typeof description !== "string" || !description.trim()) {
@@ -88,7 +96,7 @@ async function getAgentTasks({ limit = 20, status } = {}) {
         take: safeLimit,
         include: { steps: { orderBy: { stepNumber: "asc" } } }
     });
-    return tasks.map(task => annotateTaskIntegrity(task, loggerInstance));
+    return tasks.map(task => sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance)));
 }
 
 async function getAgentTask(id) {
@@ -102,7 +110,7 @@ async function getAgentTask(id) {
             }
         }
     });
-    return annotateTaskIntegrity(task, loggerInstance);
+    return sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance));
 }
 
 async function cancelAgentTask(id) {
