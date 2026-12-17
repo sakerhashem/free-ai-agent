@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, retryTask, updateTask, deleteTask, cancelTask } from "../services/taskService";
+import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 
@@ -246,6 +246,44 @@ function Tasks() {
             setFormError(createError.message);
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function handlePlan() {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const result = await planTask(displayedTask.id);
+            if (result.task) {
+                setSelectedTask(result.task);
+                setTasks(current => current.map(task => task.id === result.task.id ? result.task : task));
+            }
+            if (!result.success) setActionError(result.message || "The plan could not be created.");
+        } catch (planError) {
+            setActionError(planError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    async function handleExecute() {
+        if (!displayedTask) return;
+        const confirmed = window.confirm("Start this task now? The current execution tools perform read-only web searches and local text analysis.");
+        if (!confirmed) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const result = await executeTask(displayedTask.id);
+            if (result.task) {
+                setSelectedTask(result.task);
+                setTasks(current => current.map(task => task.id === result.task.id ? result.task : task));
+            }
+            if (!result.success) setActionError(result.message || "Task execution did not complete.");
+        } catch (executionError) {
+            setActionError(executionError.message);
+        } finally {
+            setActionLoading(false);
         }
     }
 
@@ -535,6 +573,12 @@ function Tasks() {
                                     <span style={{ width: `${progress}%` }} />
                                 </div>
                                 <p className="task-description">{displayedTask.description}</p>
+                                {displayedTask.plan?.taskClassification?.category && (
+                                    <p className="task-classification">
+                                        Detected task category: <strong>{displayStatus(displayedTask.plan.taskClassification.category)}</strong>
+                                        <span> · Automatic classification is a planning hint, not a restriction.</span>
+                                    </p>
+                                )}
                                 <div className="task-metadata">
                                     <span>Priority <strong>{displayedTask.priority ?? 0}</strong></span>
                                     <span>Attempts <strong>{displayedTask.attempts ?? 0}/{displayedTask.maxAttempts ?? 3}</strong></span>
@@ -544,6 +588,17 @@ function Tasks() {
 
                                 <div className="task-actions">
                                     <>
+                                        {["queued", "planning_failed"].includes(displayedTask.status) && (
+                                            <button className="task-action-button task-action-plan" type="button" onClick={handlePlan} disabled={actionLoading}>
+                                                {actionLoading ? "Planning…" : "Create plan"}
+                                            </button>
+                                        )}
+                                        {displayedTask.status === "planning" && <span className="task-action-note">The agent is creating a plan…</span>}
+                                        {displayedTask.status === "planned" && (
+                                            <button className="task-action-button task-action-execute" type="button" onClick={handleExecute} disabled={actionLoading}>
+                                                {actionLoading ? "Starting…" : "Start execution"}
+                                            </button>
+                                        )}
                                         {[`failed`, `execution_failed`].includes(displayedTask.status) && (
                                             <button
                                                 className="task-action-button task-action-retry"
@@ -644,6 +699,11 @@ function Tasks() {
                                                     <StatusBadge status={step.status} />
                                                 </div>
                                                 <p className="task-step-description">{step.description}</p>
+                                                {Array.isArray(step.dependsOn) && step.dependsOn.length > 0 && (
+                                                    <p className="task-step-dependencies">
+                                                        Depends on step{step.dependsOn.length > 1 ? "s" : ""}: {step.dependsOn.join(", ")}
+                                                    </p>
+                                                )}
                                                 <p className="task-step-attempts">Attempts {step.attempts ?? 0}/{step.maxAttempts ?? 3}</p>
                                                 {step.error && <p className="task-error-inline">{step.error}</p>}
                                                 {step.output != null && (
@@ -664,20 +724,19 @@ function Tasks() {
                 <aside className="tasks-panel create-task-panel">
                     <div className="tasks-panel-heading">
                         <div>
-                            <h2>Create a task</h2>
-                            <p>When enabled, the background worker handles planning and execution.</p>
+                            <h2>Give the agent an assignment</h2>
+                            <p>Describe the result you want. The agent will classify the task and prepare a step-by-step plan.</p>
                         </div>
                     </div>
                     <form className="task-form" onSubmit={handleSubmit}>
-                        <label htmlFor="task-title">Title</label>
+                        <label htmlFor="task-title">Title (optional)</label>
                         <input
                             id="task-title"
                             name="title"
                             maxLength="160"
-                            required
                             value={title}
                             onChange={event => setTitle(event.target.value)}
-                            placeholder="What should the agent research?"
+                            placeholder="Optional short title"
                         />
 
                         <label htmlFor="task-description">Description</label>
@@ -690,7 +749,7 @@ function Tasks() {
                             rows="6"
                             value={description}
                             onChange={event => setDescription(event.target.value)}
-                            placeholder="Describe the task and the outcome you need."
+                            placeholder="Describe what you want the agent to do and what a useful result should contain. It can be research, planning, analysis, or another supported task."
                         />
 
                         <label htmlFor="task-priority">Priority</label>
@@ -704,7 +763,7 @@ function Tasks() {
                         <button className="task-submit-button" type="submit" disabled={saving}>
                             {saving ? "Creating…" : "Create task"}
                         </button>
-                        <p className="task-form-note">Creating a task does not manually trigger execution or approve protected actions.</p>
+                        <p className="task-form-note">Leave the title empty to generate it from your instruction. Creating a task does not start execution; review the plan before choosing Start execution.</p>
                     </form>
                 </aside>
             </div>

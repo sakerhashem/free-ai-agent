@@ -1930,3 +1930,13 @@
         justify-content: center;
     }
 }
+
+/* Universal task planning workflow */
+.task-classification { margin: 12px 0 0; padding: 9px 11px; border-radius: 8px; background: #eff6ff; color: #1e40af; font-size: 12px; line-height: 1.5; }
+.task-classification span { color: #475569; }
+.task-step-dependencies { margin: 0 0 7px; color: #475569; font-size: 11px; font-weight: 600; }
+.task-action-plan { background: #2563eb; color: #ffffff; }
+.task-action-plan:hover:not(:disabled) { background: #1d4ed8; }
+.task-action-execute { background: #15803d; color: #ffffff; }
+.task-action-execute:hover:not(:disabled) { background: #166534; }
+.task-action-note { align-self: center; color: #64748b; font-size: 12px; }
