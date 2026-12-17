@@ -112,6 +112,26 @@ async function assertPlanRejected(response, errorPattern) {
     assert.equal(prismaClient.steps.length, 0);
 }
 
+test("includes attached document text as untrusted reference context for planning", async () => {
+    const prismaClient = createFakePrisma();
+    prismaClient.task.attachments = [{
+        id: "file-1",
+        name: "brief.md",
+        content: "Compare the three options using the attached requirements."
+    }];
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async task => {
+            assert.equal(task.attachments[0].name, "brief.md");
+            assert.match(task.attachments[0].content, /attached requirements/);
+            return validResponse;
+        },
+        loggerInstance: silentLogger
+    });
+    const result = await planner.planTask(taskFixture());
+    assert.equal(result.kind, "planned");
+});
+
 test("validates and saves a plan before marking the task planned", async () => {
     const prismaClient = createFakePrisma();
     const planner = createTaskPlanner({
