@@ -31,6 +31,18 @@ function getErrorDetails(error) {
         message = JSON.stringify(message);
     }
 
+    if (error.code) {
+        message = `${message} [code: ${error.code}]`;
+    }
+
+    if (error.hostname) {
+        message = `${message} [hostname: ${error.hostname}]`;
+    }
+
+    if (error.cause?.message) {
+        message = `${message} [cause: ${error.cause.message}]`;
+    }
+
     let statusType = "provider_error";
 
     if (status === 401 || status === 403) {
