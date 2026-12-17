@@ -353,7 +353,7 @@ async function deleteAgentTask(id) {
         if (hasActiveLease || hasActiveStep) {
             return {
                 kind: "in_progress",
-                task
+                task: sanitizeTaskAttachments(task)
             };
         }
 
