@@ -57,3 +57,78 @@ export function safeSourceUrl(value) {
         return null;
     }
 }
+
+export function buildTaskReportMarkdown(report, taskTitle = "Research report") {
+    if (!report || typeof report !== "object" || Array.isArray(report)) return "";
+
+    const lines = [
+        `# ${String(taskTitle || "Research report").replace(/[\\r\\n]+/g, " ").trim() || "Research report"}`,
+        "",
+        "## Summary",
+        typeof report.summary === "string" ? report.summary.trim() : "No summary available.",
+        ""
+    ];
+
+    const sections = [
+        ["findings", "Findings"],
+        ["comparisons", "Comparisons"],
+        ["conclusions", "Conclusions"]
+    ];
+
+    for (const [key, heading] of sections) {
+        const items = Array.isArray(report[key])
+            ? report[key].filter(item => typeof item === "string" && item.trim())
+            : [];
+        if (items.length === 0) continue;
+        lines.push(`## ${heading}`, "");
+        items.forEach((item, index) => {
+            lines.push(`${index + 1}. ${item.trim()}`);
+            const claim = Array.isArray(report.claimEvidence)
+                ? report.claimEvidence.find(entry =>
+                    entry?.reportSection === key && entry?.reportIndex === index
+                )
+                : null;
+            if (claim) {
+                lines.push(`   - Evidence status: ${String(claim.validationStatus || "not specified").replaceAll("_", " ")}`);
+                for (const evidence of Array.isArray(claim.evidenceQuotes) ? claim.evidenceQuotes : []) {
+                    if (typeof evidence?.quote === "string" && evidence.quote.trim()) {
+                        lines.push(`   - Evidence quote: “${evidence.quote.trim().replace(/[\\r\\n]+/g, " ")}”`);
+                    }
+                }
+                for (const source of Array.isArray(claim.sourceUrls) ? claim.sourceUrls : []) {
+                    const safe = safeSourceUrl(source);
+                    if (safe) lines.push(`   - Source: ${safe}`);
+                }
+            }
+            lines.push("");
+        });
+    }
+
+    const missing = Array.isArray(report.missingInformation)
+        ? report.missingInformation.filter(item => typeof item === "string" && item.trim())
+        : [];
+    if (missing.length) {
+        lines.push("## Missing information", "", ...missing.map(item => `- ${item.trim()}`), "");
+    }
+
+    const sources = new Set();
+    for (const claim of Array.isArray(report.claimEvidence) ? report.claimEvidence : []) {
+        for (const source of Array.isArray(claim?.sourceUrls) ? claim.sourceUrls : []) {
+            const safe = safeSourceUrl(source);
+            if (safe) sources.add(safe);
+        }
+    }
+    for (const source of Array.isArray(report.claimEvidenceSnapshot?.sources)
+        ? report.claimEvidenceSnapshot.sources
+        : []) {
+        const safe = safeSourceUrl(source?.url);
+        if (safe) sources.add(safe);
+    }
+
+    if (sources.size) {
+        lines.push("## Sources", "", ...[...sources].map(source => `- ${source}`), "");
+    }
+
+    lines.push("---", "", "Exported from Free AI Agent.");
+    return lines.join("\\n");
+}
