@@ -475,13 +475,13 @@ function createTaskExecutionService({
                         null,
                         leaseDurationMs
                     );
-                    await createTaskEvent(task.id, "step_completed", `Step ${step.stepNumber} completed.`, { stepNumber: step.stepNumber, toolName: step.toolName }, transaction);
                     return { count: completed.count, progressCount: progress.count };
                 });
                 if (!persisted.owned) return { kind: "lease_lost" };
                 const completed = persisted.value;
                 if (completed.count !== 1) return { kind: "cancelled" };
                 if (completed.progressCount !== 1) return { kind: "lease_lost" };
+                await createTaskEvent(task.id, "step_completed", `Step ${step.stepNumber} completed.`, { stepNumber: step.stepNumber, toolName: step.toolName }, prismaClient);
                 return { kind: "completed" };
             } catch (error) {
                 const message = safeErrorMessage(error);
@@ -507,18 +507,18 @@ function createTaskExecutionService({
                         message,
                         leaseDurationMs
                     );
-                    await createTaskEvent(task.id, "step_failed", `Step ${step.stepNumber} ${retrying ? "failed and will retry" : "failed"}.`, {
-                        stepNumber: step.stepNumber,
-                        toolName: step.toolName,
-                        retrying,
-                        errorCategory: classification.category
-                    }, transaction);
                     return { count: failed.count, progressCount: progress.count };
                 });
                 if (!persistedFailure.owned) return { kind: "lease_lost" };
                 if (persistedFailure.value.count !== 1 || persistedFailure.value.progressCount !== 1) {
                     return { kind: "lease_lost" };
                 }
+                await createTaskEvent(task.id, "step_failed", `Step ${step.stepNumber} ${retrying ? "failed and will retry" : "failed"}.`, {
+                    stepNumber: step.stepNumber,
+                    toolName: step.toolName,
+                    retrying,
+                    errorCategory: classification.category
+                }, prismaClient);
 
                 if (classification.category === "rate_limited" && retrying) {
                     return {
