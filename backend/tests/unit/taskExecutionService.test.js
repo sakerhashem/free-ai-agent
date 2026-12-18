@@ -120,7 +120,9 @@ function fakePrisma({ steps = [makeStep(1)], task = {}, failStepUpdate } = {}) {
                 for (const [key, value] of Object.entries(data)) {
                     state.task[key] = value && typeof value === "object" && Object.hasOwn(value, "increment")
                         ? (state.task[key] || 0) + value.increment
-                        : value;
+                        : value && typeof value === "object" && Object.hasOwn(value, "decrement")
+                            ? (state.task[key] || 0) - value.decrement
+                            : value;
                 }
                 if (Object.hasOwn(data, "progress")) state.progressHistory.push(data.progress);
                 return { count: 1 };
@@ -136,7 +138,9 @@ function fakePrisma({ steps = [makeStep(1)], task = {}, failStepUpdate } = {}) {
                 for (const [key, value] of Object.entries(data)) {
                     record[key] = value && typeof value === "object" && Object.hasOwn(value, "increment")
                         ? (record[key] || 0) + value.increment
-                        : value;
+                        : value && typeof value === "object" && Object.hasOwn(value, "decrement")
+                            ? (record[key] || 0) - value.decrement
+                            : value;
                 }
                 return { count: 1 };
             }
@@ -738,6 +742,52 @@ test("returns a cancelled task without trying to claim it", async () => {
     assert.equal(result.kind, "cancelled");
     assert.equal(invoked, false);
     assert.equal(db.state.task.attempts, 0);
+});
+
+test("defers a report-generation 429 without consuming task attempts or rerunning completed steps", async () => {
+    const clock = new Date("2026-03-01T00:00:00.000Z");
+    const persistedOutput = { analyzed: "All research steps were already persisted." };
+    const db = fakePrisma({
+        steps: [makeStep(1, {
+            status: "completed",
+            attempts: 1,
+            output: persistedOutput,
+            completedAt: clock
+        })],
+        task: {
+            status: "execution_failed",
+            attempts: 2,
+            maxAttempts: 3
+        }
+    });
+    let reportCalls = 0;
+    const rateLimitError = Object.assign(
+        new Error("All available models failed: provider rate limit"),
+        {
+            status: 429,
+            errorCategory: "rate_limited",
+            retryAfterMs: 45000,
+            service: "Groq"
+        }
+    );
+    const service = makeService(db, { analyze_text: textTool }, {
+        now: () => clock,
+        random: () => 0.5,
+        createReport: async () => {
+            reportCalls += 1;
+            throw rateLimitError;
+        }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /All available models failed/);
+
+    assert.equal(reportCalls, 1);
+    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.attempts, 2);
+    assert.equal(db.state.task.nextRunAt.getTime(), clock.getTime() + 45000);
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, persistedOutput);
+    assert.equal(db.state.steps[0].attempts, 1);
 });
 
 test("does not mark a task complete when final report generation fails and preserves step output", async () => {
