@@ -227,23 +227,34 @@ function parsePassResponse(answer, claims, sourceMap) {
         const assessments = new Map();
 
         for (const sourceResult of result.sources) {
-            if (
-                !sourceResult ||
-                typeof sourceResult !== "object" ||
-                Array.isArray(sourceResult) ||
-                Object.keys(sourceResult).some(key =>
-                    !["sourceUrl", "assessment", "evidenceQuotes"].includes(key)
-                ) ||
-                typeof sourceResult.sourceUrl !== "string" ||
-                normalizeReportSourceUrl(sourceResult.sourceUrl) !== sourceResult.sourceUrl ||
-                !expectedUrls.has(sourceResult.sourceUrl) ||
-                seenUrls.has(sourceResult.sourceUrl) ||
-                !sourceMap.has(sourceResult.sourceUrl) ||
-                !VERIFICATION_STATUSES.has(sourceResult.assessment) ||
-                !Array.isArray(sourceResult.evidenceQuotes) ||
-                sourceResult.evidenceQuotes.length > 1
-            ) {
-                throw new Error("Claim verifier returned an invalid source assessment.");
+            if (!sourceResult || typeof sourceResult !== "object" || Array.isArray(sourceResult)) {
+                throw new Error("Claim verifier source assessment must be a JSON object.");
+            }
+            if (Object.keys(sourceResult).some(key =>
+                !["sourceUrl", "assessment", "evidenceQuotes"].includes(key)
+            )) {
+                throw new Error("Claim verifier source assessment contains unexpected fields.");
+            }
+            if (typeof sourceResult.sourceUrl !== "string" || !sourceResult.sourceUrl.trim()) {
+                throw new Error("Claim verifier source assessment is missing a source URL.");
+            }
+            if (normalizeReportSourceUrl(sourceResult.sourceUrl) !== sourceResult.sourceUrl) {
+                throw new Error("Claim verifier source assessment URL is not canonical.");
+            }
+            if (!expectedUrls.has(sourceResult.sourceUrl) || !sourceMap.has(sourceResult.sourceUrl)) {
+                throw new Error("Claim verifier source assessment references an unknown source URL.");
+            }
+            if (seenUrls.has(sourceResult.sourceUrl)) {
+                throw new Error("Claim verifier returned a duplicate source assessment.");
+            }
+            if (!VERIFICATION_STATUSES.has(sourceResult.assessment)) {
+                throw new Error("Claim verifier source assessment has an unsupported assessment value.");
+            }
+            if (!Array.isArray(sourceResult.evidenceQuotes)) {
+                throw new Error("Claim verifier source assessment evidenceQuotes must be an array.");
+            }
+            if (sourceResult.evidenceQuotes.length > 1) {
+                throw new Error("Claim verifier source assessment contains too many evidence quotes.");
             }
 
             seenUrls.add(sourceResult.sourceUrl);
