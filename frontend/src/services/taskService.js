@@ -101,11 +101,11 @@ export async function retryTask(id) {
     return data.task;
 }
 
-export async function updateTask(id, { title, description, priority }) {
+export async function updateTask(id, { title, description, priority, projectId }) {
     const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, priority })
+        body: JSON.stringify({ title, description, priority, ...(projectId !== undefined ? { projectId } : {}) })
     });
     const data = await readResponse(response, "Failed to update task.");
     return data.task;
