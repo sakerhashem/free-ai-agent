@@ -138,7 +138,7 @@ test("keeps complete source texts and claims together in bounded bundles for lar
     assert.equal(usedLargerOutputBudget, true);
 });
 
-test("rejects a claim bundle that cannot fit intact within request and model context limits", () => {
+test("splits an oversized claim into independently verified source bundles", async () => {
     const sourceUrls = Array.from({ length: 8 }, (_, index) =>
         `https://example.test/large-${index}`
     );
@@ -151,10 +151,30 @@ test("rejects a claim bundle that cannot fit intact within request and model con
         ...claims[0],
         sourceUrls
     }];
-    assert.throws(
-        () => chunkVerificationPayload(claimWithLargeContext, oversizedSourceMap),
-        error => error.errorCategory === "permanent" &&
-            /complete claim and its sources/.test(error.message)
+    const calls = [];
+    const results = await verifyClaims(claimWithLargeContext, oversizedSourceMap, {
+        ask: async (messages, options) => {
+            const isChallenge = /adversarial evidence reviewer/i.test(options.systemInstruction);
+            const manifest = JSON.parse(messages[0].content.replace(/^Verification manifest:\n/, ""));
+            calls.push({ manifest, messages, options });
+            return responseForBundle(messages, oversizedSourceMap, {
+                provider: isChallenge ? "ProviderB" : "ProviderA",
+                model: "review-model"
+            });
+        }
+    });
+
+    assert.equal(calls.length, 16);
+    assert.ok(calls.every(call => call.manifest.claims.length === 1));
+    assert.ok(calls.every(call => call.manifest.claims[0].sourceUrls.length === 1));
+    assert.ok(calls.every(call => call.messages.length === 2));
+    assert.ok(calls.every(call => call.options.requiredContextTokens <= 24000));
+    assert.equal(results.length, 1);
+    assert.equal(results[0].claimId, "C1");
+    assert.equal(results[0].validationStatus, "supported");
+    assert.deepEqual(
+        results[0].sourceAssessments.map(item => item.sourceUrl).sort(),
+        [...sourceUrls].sort()
     );
 });
 

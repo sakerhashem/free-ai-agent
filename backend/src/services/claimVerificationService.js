@@ -465,7 +465,46 @@ async function verifyClaims(claims, sourceMap, {
         }));
     }
 
-    const bundles = chunkVerificationPayload(verifiableClaims, sourceMap);
+    // A single claim may reference several full source pages. Split only that
+    // claim into source-specific verification units when its intact bundle
+    // exceeds the context budget; each source is still checked in both passes.
+    const expandedClaims = [];
+    const originalClaimIds = new Map();
+    const generatedIds = new Set();
+    for (const claim of verifiableClaims) {
+        if (
+            !claim ||
+            typeof claim.claimId !== "string" ||
+            !claim.claimId.trim() ||
+            typeof claim.claimText !== "string" ||
+            !Array.isArray(claim.sourceUrls) ||
+            claim.sourceUrls.length === 0 ||
+            new Set(claim.sourceUrls).size !== claim.sourceUrls.length
+        ) {
+            throw verificationInputError("Claim verification input contains an invalid claim bundle.");
+        }
+        if (generatedIds.has(claim.claimId)) {
+            throw verificationInputError("Claim verification input contains duplicate claim IDs.");
+        }
+        generatedIds.add(claim.claimId);
+    }
+    for (const claim of verifiableClaims) {
+        const intactBundle = createVerificationBundle([claim], sourceMap);
+        if (intactBundle.withinLimits) {
+            expandedClaims.push(claim);
+            originalClaimIds.set(claim.claimId, claim.claimId);
+            continue;
+        }
+        claim.sourceUrls.forEach((sourceUrl, index) => {
+            let claimId = `${claim.claimId}__source_${index + 1}`;
+            while (generatedIds.has(claimId)) claimId = `_${claimId}`;
+            generatedIds.add(claimId);
+            expandedClaims.push({ ...claim, claimId, sourceUrls: [sourceUrl] });
+            originalClaimIds.set(claimId, claim.claimId);
+        });
+    }
+
+    const bundles = chunkVerificationPayload(expandedClaims, sourceMap);
     const verified = new Map();
     for (const bundle of bundles) {
         const primary = await runPass({
@@ -489,7 +528,28 @@ async function verifyClaims(claims, sourceMap, {
             requiredContextTokens: bundle.requiredContextTokens
         });
         for (const result of combineAssessments(primary, challenge, sourceMap, bundle.claims)) {
-            verified.set(result.claimId, result);
+            const originalClaimId = originalClaimIds.get(result.claimId) || result.claimId;
+            const aggregate = verified.get(originalClaimId) || {
+                claimId: originalClaimId,
+                sourceAssessments: [],
+                evidenceQuotes: []
+            };
+            aggregate.sourceAssessments.push(...result.sourceAssessments);
+            aggregate.evidenceQuotes.push(...result.evidenceQuotes);
+            verified.set(originalClaimId, aggregate);
+        }
+    }
+
+    for (const result of verified.values()) {
+        const statuses = result.sourceAssessments.map(item => item.status);
+        if (statuses.includes("contradicted")) {
+            result.validationStatus = "contradicted";
+        } else if (statuses.length > 0 && statuses.every(status => status === "supported")) {
+            result.validationStatus = "supported";
+        } else if (statuses.includes("partially_supported") || statuses.includes("supported")) {
+            result.validationStatus = "partially_supported";
+        } else {
+            result.validationStatus = "insufficient_evidence";
         }
     }
 
