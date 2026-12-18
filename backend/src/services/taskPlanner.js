@@ -26,11 +26,38 @@ function parsePlanResponse(response) {
 
     const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
     let parsed;
-
-    try {
-        parsed = JSON.parse(cleaned);
-    } catch {
-        throw new TypeError("Planner response was not valid JSON.");
+    let lastError;
+    const candidates = [cleaned];
+    const start = cleaned.indexOf("{");
+    if (start >= 0 && cleaned.slice(start) !== cleaned) {
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        for (let index = start; index < cleaned.length; index += 1) {
+            const character = cleaned[index];
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (character === "\\") escaped = true;
+                else if (character === '"' ) inString = false;
+                continue;
+            }
+            if (character === '"' ) inString = true;
+            else if (character === "{") depth += 1;
+            else if (character === "}") {
+                depth -= 1;
+                if (depth === 0) { candidates.push(cleaned.slice(start, index + 1)); break; }
+            }
+        }
+    }
+    for (const candidate of candidates) {
+        try { parsed = JSON.parse(candidate); break; }
+        catch (error) { lastError = error; }
+    }
+    if (!parsed) {
+        const error = new TypeError("Planner response was not valid JSON. Return one complete JSON object only, without commentary or markdown.");
+        error.code = "PLANNER_INVALID_JSON";
+        error.cause = lastError;
+        throw error;
     }
 
     const steps = Array.isArray(parsed) ? parsed : parsed?.steps;
@@ -248,10 +275,12 @@ function createTaskPlanner({
             try {
                 steps = validateExtractUrlsAreUserSupplied(parsePlanResponse(generationResult), currentTask);
             } catch (error) {
-                if (!["PLANNER_INVALID_SEARCH_QUERY", "PLANNER_EXTRACT_URL_NOT_USER_SUPPLIED"].includes(error?.code)) throw error;
-                const correction = error.code === "PLANNER_INVALID_SEARCH_QUERY"
-                    ? "The previous plan was rejected because a web_search query was empty, unsafe, or longer than 300 characters. Generate a complete replacement plan. Each web_search description must be one concrete query of 1 to 300 characters, preserving key subject, platform, and location terms. Split separate research questions into separate steps; do not repeat the invalid long description."
-                    : "The previous plan was rejected because it invented a web_extract URL. Planning occurs before search results exist. Do not use web_extract unless the exact HTTPS URL appears in the user's task description or attached document. For all other research, use targeted web_search steps followed by analyze_text steps. Generate a complete replacement plan.";
+                if (!["PLANNER_INVALID_JSON", "PLANNER_INVALID_SEARCH_QUERY", "PLANNER_EXTRACT_URL_NOT_USER_SUPPLIED"].includes(error?.code)) throw error;
+                const correction = error.code === "PLANNER_INVALID_JSON"
+                    ? "The previous response was rejected because it was not valid JSON. Generate the complete plan again. Return exactly one JSON object with a top-level steps array. Do not include markdown fences, prose, comments, or trailing commas. Use double-quoted JSON keys and strings, and ensure the response is complete."
+                    : error.code === "PLANNER_INVALID_SEARCH_QUERY"
+                        ? "The previous plan was rejected because a web_search query was empty, unsafe, or longer than 300 characters. Generate a complete replacement plan. Each web_search description must be one concrete query of 1 to 300 characters, preserving key subject, platform, and location terms. Split separate research questions into separate steps; do not repeat the invalid long description."
+                        : "The previous plan was rejected because it invented a web_extract URL. Planning occurs before search results exist. Do not use web_extract unless the exact HTTPS URL appears in the user's task description or attached document. For all other research, use targeted web_search steps followed by analyze_text steps. Generate a complete replacement plan.";
                 generationResult = await generatePlan(currentTask, { taskClassification, correction });
                 steps = validateExtractUrlsAreUserSupplied(parsePlanResponse(generationResult), currentTask);
             }
