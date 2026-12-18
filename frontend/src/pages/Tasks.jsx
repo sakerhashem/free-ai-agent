@@ -197,8 +197,6 @@ function Tasks() {
 
     useEffect(() => {
         let active = true;
-        setProjectDocuments([]);
-        setSelectedProjectDocumentIds([]);
         if (!projectId) return () => { active = false; };
         getProject(projectId)
             .then(project => { if (active) setProjectDocuments(Array.isArray(project?.documents) ? project.documents : []); })
@@ -907,7 +905,7 @@ function Tasks() {
 
                         {projects.length > 0 && <>
                             <label htmlFor="task-project">Project workspace (optional)</label>
-                            <select id="task-project" value={projectId} onChange={event => setProjectId(event.target.value)}>
+                            <select id="task-project" value={projectId} onChange={event => { setProjectDocuments([]); setSelectedProjectDocumentIds([]); setProjectId(event.target.value); }}>
                                 <option value="">No project</option>
                                 {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
                             </select>
