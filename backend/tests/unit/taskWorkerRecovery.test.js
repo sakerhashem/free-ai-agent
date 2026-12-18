@@ -80,7 +80,7 @@ test("permanent planner errors fail immediately without scheduling another retry
     await worker.stop();
 });
 
-test("permanent execution errors fail immediately while transient errors remain retryable", async () => {
+test("permanent execution errors fail immediately without scheduling another retry", async () => {
     const task = makeTask({ status: "planned", error: null });
     const db = makeDatabase(task);
     const worker = createTaskWorker({
@@ -111,7 +111,8 @@ test("permanent execution errors fail immediately while transient errors remain 
 
     assert.equal(await worker.pollOnce(), 1);
     await waitFor(() => task.status === "failed");
-    assert.equal(task.attempts, 0);
+    // The worker increments attempts when it claims the task, before execution.
+    assert.equal(task.attempts, 1);
     assert.equal(task.error, "Provider rejected the credentials.");
     assert.equal(task.nextRunAt.getTime(), 0);
     await worker.stop();
