@@ -12,7 +12,7 @@ const { getHttpStatus, getRetryAfterMs, classifyExternalError } = require("./ret
 
 function modelConfigurationKey(provider, modelId) {
     if (typeof provider !== "string" || typeof modelId !== "string") return null;
-    return `${provider.trim().toLowerCase()}\\u0000${modelId.trim().toLowerCase()}`;
+    return `${provider.trim().toLowerCase()}\u0000${modelId.trim().toLowerCase()}`;
 }
 
 function filterExcludedModelConfigurations(models, excludedConfigurations = []) {
