@@ -7,7 +7,7 @@ import { createTask, executeTask, getTask, planTask, updateTask, uploadTaskAttac
 test('createTask sends automatic execution as an explicit opt-in flag', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    assert.match(url, /\\/tasks$/);
+    assert.match(url, /\/tasks$/);
     assert.equal(options.method, 'POST');
     assert.equal(JSON.parse(options.body).autoRun, true);
     return { ok: true, async json() { return { success: true, task: { id: 'auto-task', autoRun: true } }; } };
@@ -21,7 +21,7 @@ test('createTask sends automatic execution as an explicit opt-in flag', async ()
 test('updateTask sends automatic execution changes without dropping project selection', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    assert.match(url, /\\/tasks\\/task-789$/);
+    assert.match(url, /\/tasks\/task-789$/);
     assert.equal(options.method, 'PATCH');
     assert.deepEqual(JSON.parse(options.body), { title: 'Updated', description: 'Details', priority: 2, projectId: 'project-1', autoRun: false });
     return { ok: true, async json() { return { success: true, task: { id: 'task-789', autoRun: false } }; } };
