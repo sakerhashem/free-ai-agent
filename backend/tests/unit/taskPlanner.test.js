@@ -425,3 +425,26 @@ test("prevents concurrent duplicate planning and returns existing plans", async 
     assert.equal(firstResult.kind, "planned");
     assert.equal(third.kind, "already_planned");
 });
+
+test("loads saved project memories into planning context without treating them as instructions", async () => {
+    const prismaClient = createFakePrisma();
+    prismaClient.task.project = {
+        id: "project-1",
+        name: "Research workspace",
+        memories: [
+            { type: "preference", content: "Prefer official Belgian sources." },
+            { type: "constraint", content: "Compare total seller costs." }
+        ]
+    };
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async task => {
+            assert.equal(task.project.memories.length, 2);
+            assert.match(task.project.memories[0].content, /official Belgian sources/);
+            return validResponse;
+        },
+        loggerInstance: silentLogger
+    });
+    const result = await planner.planTask(taskFixture());
+    assert.equal(result.kind, "planned");
+});
