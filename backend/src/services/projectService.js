@@ -1,4 +1,5 @@
 const prisma = require("../database/prismaClient");
+const { getCompletedTaskIntegrityError, REPORT_FORMAT_V2 } = require("./taskResultValidation");
 
 const MEMORY_TYPES = new Set(["fact", "preference", "decision", "constraint", "note"]);
 const MAX_PROJECTS = 100;
@@ -38,15 +39,32 @@ function createProjectService({ prismaClient = prisma } = {}) {
     }
 
     async function getProject(id) {
-        return prismaClient.agentProject.findUnique({
+        const project = await prismaClient.agentProject.findUnique({
             where: { id },
             include: {
                 memories: { orderBy: { createdAt: "desc" }, take: 100 },
                 documents: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, name: true, contentType: true, size: true, characterCount: true, createdAt: true } },
-                tasks: { orderBy: { createdAt: "desc" }, take: 20, select: { id: true, title: true, status: true, createdAt: true, updatedAt: true } },
-                _count: { select: { tasks: true, memories: true } }
+                tasks: { orderBy: { createdAt: "desc" }, take: 20, select: {
+                    id: true, title: true, status: true, createdAt: true, updatedAt: true, result: true,
+                    steps: { select: { stepNumber: true, status: true, toolName: true, output: true } }
+                } },
+                _count: { select: { tasks: true, memories: true, documents: true } }
             }
         });
+        if (!project) return null;
+        return {
+            ...project,
+            tasks: project.tasks.map(task => {
+                let reportSummary = null;
+                if (task.status === "completed" && task.result?.format === REPORT_FORMAT_V2 && task.result?.taskId === task.id) {
+                    try {
+                        if (getCompletedTaskIntegrityError(task) === null) reportSummary = String(task.result.summary || "").slice(0, 1200);
+                    } catch { /* Do not expose a report whose integrity cannot be checked. */ }
+                }
+                const { result, steps, ...metadata } = task;
+                return { ...metadata, reportSummary };
+            })
+        };
     }
 
     async function updateProject(id, { name, description } = {}) {
