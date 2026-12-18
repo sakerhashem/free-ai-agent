@@ -16,7 +16,13 @@ function makeDb(task, steps) {
             }),
             updateMany: async ({ where, data }) => {
                 if (where.id !== state.task.id) return { count: 0 };
-                if (where.status && state.task.status !== where.status) return { count: 0 };
+                if (where.status?.in && !where.status.in.includes(state.task.status)) return { count: 0 };
+                if (where.status && typeof where.status === "string" && state.task.status !== where.status) return { count: 0 };
+                if (where.OR && !where.OR.some(condition =>
+                    condition.workerId === null ? state.task.workerId === null :
+                    condition.leaseExpiresAt === null ? state.task.leaseExpiresAt === null :
+                    condition.leaseExpiresAt?.lte ? !state.task.leaseExpiresAt || state.task.leaseExpiresAt <= condition.leaseExpiresAt.lte : false
+                )) return { count: 0 };
                 Object.assign(state.task, data);
                 return { count: 1 };
             }
