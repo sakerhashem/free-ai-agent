@@ -15,7 +15,7 @@ function createProjectSessionToken(secret, now = Date.now()) {
 function verifyProjectSessionToken(token, secret, now = Date.now()) {
     if (typeof token !== "string" || typeof secret !== "string") return false;
     const [expiresText, signature, extra] = token.split(".");
-    if (!expiresText || !signature || extra !== undefined || !/^\\d+$/.test(expiresText)) return false;
+    if (!expiresText || !signature || extra !== undefined || !/^\d+$/.test(expiresText)) return false;
     const expiresAt = Number(expiresText);
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + PROJECT_SESSION_TTL_MS + 60000) return false;
     const expected = createHmac("sha256", secret).update(expiresText).digest();
