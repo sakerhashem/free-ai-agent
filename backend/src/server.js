@@ -32,6 +32,7 @@ const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
 const { createProject, listProjects, getProject, updateProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
+const { createProjectAccessMiddleware } = require("./middleware/projectAccess");
 
 require("dotenv").config();
 
@@ -56,6 +57,12 @@ app.use(securityHeaders);
 app.use(corsMiddleware);
 app.use("/api", apiLimiter);
 app.use(jsonBodyParser);
+
+const {
+    requireProjectAccess,
+    requireProjectTaskAccess,
+    requireProjectAccessForTaskCreation
+} = createProjectAccessMiddleware({ getTask: getAgentTask });
 
 // Request logging
 app.use((req, res, next) => {
@@ -712,7 +719,7 @@ app.post("/api/models/refresh", operationLimiter, async (req, res) => {
 ========================================= */
 
 // Create a reusable project workspace.
-app.post("/api/projects", operationLimiter, async (req, res) => {
+app.post("/api/projects", operationLimiter, requireProjectAccess, async (req, res) => {
     try {
         const project = await createProject(req.body || {});
         return res.status(201).json({ success: true, project });
@@ -723,7 +730,7 @@ app.post("/api/projects", operationLimiter, async (req, res) => {
     }
 });
 
-app.get("/api/projects", async (req, res) => {
+app.get("/api/projects", requireProjectAccess, async (req, res) => {
     try {
         const projects = await listProjects({ limit: req.query.limit });
         return res.json({ success: true, total: projects.length, projects });
@@ -733,7 +740,7 @@ app.get("/api/projects", async (req, res) => {
     }
 });
 
-app.get("/api/projects/:id", async (req, res) => {
+app.get("/api/projects/:id", requireProjectAccess, async (req, res) => {
     try {
         const project = await getProject(req.params.id);
         if (!project) return res.status(404).json({ success: false, message: "Project not found." });
@@ -744,7 +751,7 @@ app.get("/api/projects/:id", async (req, res) => {
     }
 });
 
-app.patch("/api/projects/:id", operationLimiter, async (req, res) => {
+app.patch("/api/projects/:id", operationLimiter, requireProjectAccess, async (req, res) => {
     try {
         const result = await updateProject(req.params.id, req.body || {});
         if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project not found." });
@@ -756,7 +763,7 @@ app.patch("/api/projects/:id", operationLimiter, async (req, res) => {
     }
 });
 
-app.post("/api/projects/:id/memories", operationLimiter, async (req, res) => {
+app.post("/api/projects/:id/memories", operationLimiter, requireProjectAccess, async (req, res) => {
     try {
         const result = await addProjectMemory(req.params.id, req.body || {});
         if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project not found." });
@@ -768,7 +775,7 @@ app.post("/api/projects/:id/memories", operationLimiter, async (req, res) => {
     }
 });
 
-app.delete("/api/projects/:id/memories/:memoryId", operationLimiter, async (req, res) => {
+app.delete("/api/projects/:id/memories/:memoryId", operationLimiter, requireProjectAccess, async (req, res) => {
     try {
         const result = await deleteProjectMemory(req.params.id, req.params.memoryId);
         if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project memory not found." });
@@ -784,7 +791,7 @@ app.delete("/api/projects/:id/memories/:memoryId", operationLimiter, async (req,
 ========================================= */
 
 // Create task
-app.post("/api/tasks", operationLimiter, async (req, res) => {
+app.post("/api/tasks", operationLimiter, requireProjectAccessForTaskCreation, async (req, res) => {
     try {
         const task = await createAgentTask(req.body || {});
 
@@ -852,7 +859,7 @@ app.get("/api/tasks", async (req, res) => {
 });
 
 // Get task details and steps
-app.get("/api/tasks/:id", async (req, res) => {
+app.get("/api/tasks/:id", requireProjectTaskAccess, async (req, res) => {
     try {
         const task = await getAgentTask(req.params.id);
 
@@ -887,7 +894,7 @@ app.get("/api/tasks/:id", async (req, res) => {
 });
 
 // Generate and persist a task plan. Step execution is intentionally separate.
-app.post("/api/tasks/:id/plan", aiLimiter, async (req, res) => {
+app.post("/api/tasks/:id/plan", aiLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const task = await getAgentTask(req.params.id);
 
@@ -926,7 +933,7 @@ app.post("/api/tasks/:id/plan", aiLimiter, async (req, res) => {
 });
 
 // Execute a persisted plan using only the safe task tool allowlist.
-app.post("/api/tasks/:id/execute", operationLimiter, async (req, res) => {
+app.post("/api/tasks/:id/execute", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const result = await executeAgentTask(req.params.id);
         const task = annotateTaskIntegrity(result.task);
@@ -1009,7 +1016,7 @@ app.patch("/api/tasks/:id/cancel", operationLimiter, async (req, res) => {
 });
 
 // Retry a failed or execution_failed task.
-app.post("/api/tasks/:id/retry", operationLimiter, async (req, res) => {
+app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const result = await retryAgentTask(req.params.id);
 
