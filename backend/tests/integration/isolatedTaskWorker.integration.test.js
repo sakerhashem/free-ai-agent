@@ -94,8 +94,18 @@ test("isolated worker executes only the explicitly configured existing test task
             return;
         }
 
-        assert.equal(initial.status, "planned", "integration task must be planned before first execution");
-        assert.ok(initial.steps.every(step => step.status === "pending"), "all integration steps must be pending");
+        const isReportRetry = initial.status === "execution_failed" &&
+            initial.steps.every(step => step.status === "completed" && step.output !== null);
+        assert.ok(
+            initial.status === "planned" || isReportRetry,
+            "integration task must be planned or awaiting a report-generation retry"
+        );
+        assert.ok(
+            isReportRetry
+                ? initial.steps.every(step => step.status === "completed" && step.output !== null)
+                : initial.steps.every(step => step.status === "pending"),
+            "planned tasks must have pending steps; report retries must retain completed step outputs"
+        );
 
         worker = createTaskWorker({
             prismaClient: prisma,
