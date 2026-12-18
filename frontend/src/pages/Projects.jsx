@@ -150,6 +150,7 @@ function Projects() {
                         {(selected.documents || []).length === 0 && <p className="tasks-empty">No project documents yet.</p>}
                     </div>
                     {previewDocument && <section className="project-document-preview"><div className="tasks-panel-heading"><h4>{previewDocument.name}</h4><button className="tasks-text-button" type="button" onClick={() => setPreviewDocument(null)}>Close</button></div><pre>{previewDocument.content}</pre></section>}
+                    <h3>Saved reports</h3><div className="project-linked-tasks">{(selected.tasks || []).filter(task => task.reportSummary).map(task => <article key={task.id}><strong>{task.title}</strong><p>{task.reportSummary}</p><small>{new Date(task.completedAt || task.updatedAt).toLocaleString()}</small></article>)}{(selected.tasks || []).every(task => !task.reportSummary) && <p className="tasks-empty">No integrity-verified reports yet. Completed tasks with verified reports appear here.</p>}</div>
                     <h3>Linked tasks</h3><div className="project-linked-tasks">{(selected.tasks || []).map(task => <div key={task.id}><strong>{task.title}</strong><span className={`task-status task-status-${task.status}`}>{task.status.replaceAll("_"," ")}</span></div>)}{(selected.tasks || []).length === 0 && <p className="tasks-empty">No tasks linked to this project yet.</p>}</div>
                 </>}
             </section>
