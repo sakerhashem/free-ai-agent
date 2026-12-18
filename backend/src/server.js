@@ -37,6 +37,7 @@ const { addProjectDocument, getProjectDocument, deleteProjectDocument } = requir
 const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSION_COOKIE, PROJECT_SESSION_TTL_MS } = require("./middleware/projectAccess");
 const prisma = require("./database/prismaClient");
 const { getTaskWorkerStatus } = require("./services/workerHeartbeatService");
+const { getWorkerReadiness } = require("./services/workerReadinessService");
 
 require("dotenv").config();
 
@@ -108,6 +109,21 @@ app.get("/api/worker/status", async (req, res) => {
     } catch (error) {
         logger.error("Failed to fetch task worker status", { errorName: typeof error?.name === "string" ? error.name : "Error" });
         return res.status(503).json({ success: false, message: "Worker status is temporarily unavailable." });
+    }
+});
+
+app.get("/api/worker/readiness", async (req, res) => {
+    try {
+        const readiness = await getWorkerReadiness({ prismaClient: prisma });
+        return res.status(readiness.ready ? 200 : 503).json({ success: readiness.ready, readiness });
+    } catch (error) {
+        logger.error("Failed to inspect worker readiness", {
+            errorName: typeof error?.name === "string" ? error.name : "Error"
+        });
+        return res.status(503).json({
+            success: false,
+            message: "Worker readiness is temporarily unavailable."
+        });
     }
 });
 
