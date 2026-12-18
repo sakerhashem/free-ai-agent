@@ -191,7 +191,7 @@ function createTaskExecutionService({
     async function readTask(taskId, includeSteps = true) {
         return prismaClient.agentTask.findUnique({
             where: { id: taskId },
-            ...(includeSteps ? { include: { steps: { orderBy: { stepNumber: "asc" } } } } : {})
+            ...(includeSteps ? { include: { steps: { orderBy: { stepNumber: "asc" } }, project: { include: { memories: { orderBy: { createdAt: "desc" }, take: 30 } } } } } : {})
         });
     }
 
