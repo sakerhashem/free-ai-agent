@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { addProjectMemory, createProject, deleteProject, deleteProjectMemory, getProject, getProjectSession, getProjects, lockProjects, unlockProjects, updateProject } from "../services/projectService";
 
 function Projects() {
@@ -15,13 +15,13 @@ function Projects() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
 
-    async function loadProjects(preferredId = selectedId) {
+    const loadProjects = useCallback(async (preferredId = "") => {
         const items = await getProjects();
         setProjects(items);
         const nextId = items.some(item => item.id === preferredId) ? preferredId : (items[0]?.id || "");
         setSelectedId(nextId);
         setSelected(nextId ? await getProject(nextId) : null);
-    }
+    }, []);
 
     useEffect(() => {
         let active = true;
@@ -31,7 +31,7 @@ function Projects() {
             if (valid) await loadProjects("");
         }).catch(() => {}).finally(() => { if (active) setChecking(false); });
         return () => { active = false; };
-    }, []);
+    }, [loadProjects]);
 
     async function handleUnlock(event) {
         event.preventDefault(); setBusy(true); setError("");
