@@ -405,6 +405,47 @@ test("accepts JSON inside a markdown code fence", async () => {
     assert.equal(result.findings.length, 1);
 });
 
+test("includes the exact safe validation reason when repairing malformed claim evidence", async () => {
+    const calls = [];
+    const createReport = createTaskReportService({
+        summarize: async messages => {
+            calls.push(messages);
+            const claimEvidence = [{
+                claimId: "C1",
+                claimText: "Seller fees are documented.",
+                reportSection: "findings",
+                reportIndex: calls.length === 1 ? 9 : 0,
+                sourceUrls: [CLAIM_URL]
+            }];
+            return {
+                text: JSON.stringify({
+                    summary: "The report contains a factual finding.",
+                    findings: ["Seller fees are documented."],
+                    comparisons: [],
+                    conclusions: [],
+                    missingInformation: [],
+                    claimEvidence
+                })
+            };
+        }
+    });
+
+    const report = await createReport(task, [{
+        stepNumber: 1,
+        status: "completed",
+        title: "Seller fees",
+        toolName: "web_search",
+        output: {
+            query: "seller fees",
+            results: [{ title: "Seller fees", url: CLAIM_URL }]
+        }
+    }]);
+
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].at(-1).content, /not linked to the exact report claim/);
+    assert.equal(report.claimEvidence[0].reportIndex, 0);
+});
+
 test("repairs invalid JSON exactly once with the same stored evidence and schema", async () => {
     const calls = [];
     const expected = {
