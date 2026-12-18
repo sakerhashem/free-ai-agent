@@ -284,12 +284,12 @@ function Tasks() {
                 autoRun,
                 requiresApproval
             });
+            let createdTask = task;
             if (selectedProjectDocumentIds.length > 0) {
                 createdTask = await attachProjectDocuments(task.id, selectedProjectDocumentIds);
             }
-            setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
+            setTasks(current => [createdTask, ...current.filter(existing => existing.id !== task.id)]);
             setSelectedId(task.id);
-            let createdTask = task;
             for (const file of selectedFiles) {
                 try {
                     createdTask = await uploadTaskAttachment(task.id, file);
