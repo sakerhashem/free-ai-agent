@@ -674,7 +674,7 @@ function createTaskExecutionService({
         });
 
         if (claim.count === 1) {
-            await createTaskEvent(task.id, "task_started", "Task execution started.", { workerId });
+            await createTaskEvent(task.id, "task_started", "Task execution started.", { workerId }, prismaClient);
         }
 
         if (claim.count !== 1) {
@@ -896,7 +896,7 @@ function createTaskExecutionService({
                 if (current?.status === "cancelled") return { kind: "cancelled", task: current };
                 return { kind: "in_progress", task: current };
             }
-            await createTaskEvent(taskId, "task_completed", "Task completed successfully.");
+            await createTaskEvent(taskId, "task_completed", "Task completed successfully.", undefined, prismaClient);
             return response("completed", taskId);
         } catch (error) {
             const message = safeErrorMessage(error);
