@@ -145,6 +145,7 @@ function createTaskPlanner({
         const claimWhere = workerId
             ? {
                 id: currentTask.id,
+                autoRun: true,
                 attempts: { lt: maxAttempts },
                 nextRunAt: { lte: new Date() },
                 OR: [
