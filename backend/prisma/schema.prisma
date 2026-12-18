@@ -94,6 +94,7 @@ model AgentTask {
   description     String
   attachments     Json            @default("[]")
 
+  autoRun         Boolean         @default(false)
   status          String          @default("queued")
   priority        Int             @default(0)
   progress        Int             @default(0)
@@ -123,6 +124,7 @@ model AgentTask {
   project         AgentProject?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
   @@index([projectId, createdAt])
+  @@index([autoRun, status, nextRunAt])
   @@index([status, priority, createdAt])
   @@index([status, nextRunAt])
   @@index([workerId, leaseExpiresAt])
