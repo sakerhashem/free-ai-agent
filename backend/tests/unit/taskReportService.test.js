@@ -702,6 +702,42 @@ test("keeps every AI message within existing validation limits for large persist
     assert.doesNotThrow(() => validateAgentMessages(messages));
 });
 
+test("compacts model-facing report evidence while preserving full verifier evidence", () => {
+    const fullSourceText = "Marketplace fee evidence. ".repeat(500);
+    const sourceEvidence = [{
+        title: "Official marketplace fees",
+        url: "https://example.test/fees",
+        status: "retrieved",
+        qualityStatus: "relevant",
+        text: fullSourceText
+    }];
+    const messages = buildEvidenceMessages(
+        { title: "Compare marketplace fees", description: "Research seller fees in Belgium" },
+        [{
+            stepNumber: 1,
+            title: "Search marketplace fees",
+            toolName: "web_search",
+            output: {
+                query: "marketplace seller fees",
+                results: Array.from({ length: 20 }, (_, index) => ({
+                    title: `Result ${index}`,
+                    url: `https://example.test/${index}`,
+                    snippet: "Large search snippet ".repeat(100)
+                }))
+            }
+        }],
+        [],
+        sourceEvidence
+    );
+    const prompt = messages.map(message => message.content).join("\\n");
+
+    assert.match(prompt, /https:\/\/example\.test\/fees/);
+    assert.match(prompt, /Marketplace fee evidence/);
+    assert.doesNotMatch(prompt, /Large search snippet/);
+    assert.ok(prompt.length < 5000, "model-facing report evidence should remain compact");
+    assert.equal(sourceEvidence[0].text, fullSourceText, "full source text must remain available to verification and signing");
+});
+
 test("rejects a previous-result request when there are no usable step results", async () => {
     const previousResult = { historical: "keep this data" };
     const createReport = createTaskReportService({
