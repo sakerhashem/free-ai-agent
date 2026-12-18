@@ -303,7 +303,7 @@ test("rejects images exceeding the maximum width or height before OCR", async ()
     assert.equal(ocrCalled, false);
 });
 
-test("rejects images exceeding the 40 megapixel limit before OCR", async () => {
+test("rejects images exceeding the 20 megapixel limit before OCR", async () => {
     let ocrCalled = false;
     const extract = createTaskDocumentExtractor({
         recognizeImage: async () => {
