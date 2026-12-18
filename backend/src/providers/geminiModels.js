@@ -26,7 +26,11 @@ async function getGeminiModels() {
         .map(model => ({
             name: model.name,
             displayName: model.displayName,
-            description: model.description
+            description: model.description,
+            // Gemini's ListModels API exposes the input context limit here.
+            contextLength: Number.isSafeInteger(model.inputTokenLimit)
+                ? model.inputTokenLimit
+                : null
         }));
 }
 
