@@ -26,10 +26,11 @@ test("sends provider-enforced JSON mode and returns finish metadata for verifier
     const originalPost = axios.post;
     const originalKey = process.env.GROQ_API_KEY;
     process.env.GROQ_API_KEY = "unit-test-placeholder";
+    const jsonText = JSON.stringify({ claims: [] });
     let requestBody;
     axios.post = async (_url, body) => {
         requestBody = body;
-        return { data: { choices: [{ finish_reason: "stop", message: { content: "{\\"claims\\":[]}" } }] } };
+        return { data: { choices: [{ finish_reason: "stop", message: { content: jsonText } }] } };
     };
     try {
         const answer = await sendToModel(
@@ -42,7 +43,7 @@ test("sends provider-enforced JSON mode and returns finish metadata for verifier
             }
         );
         assert.deepEqual(requestBody.response_format, { type: "json_object" });
-        assert.deepEqual(answer, { text: "{\\"claims\\":[]}", finishReason: "stop" });
+        assert.deepEqual(answer, { text: jsonText, finishReason: "stop" });
     } finally {
         axios.post = originalPost;
         if (originalKey === undefined) delete process.env.GROQ_API_KEY;
