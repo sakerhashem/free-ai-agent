@@ -20,6 +20,13 @@ function fakePrisma() {
                 if (!project) throw new Error("project missing");
                 Object.assign(project, data);
                 return project;
+            },
+            delete: async ({ where }) => {
+                const index = state.projects.findIndex(item => item.id === where.id);
+                if (index < 0) throw new Error("project missing");
+                const [project] = state.projects.splice(index, 1);
+                state.memories = state.memories.filter(item => item.projectId !== where.id);
+                return project;
             }
         },
         agentProjectMemory: {
@@ -106,4 +113,16 @@ test("updates and deletes only the memory belonging to the requested project", a
 test("returns not_found when updating a missing project", async () => {
     const service = createProjectService({ prismaClient: fakePrisma() });
     assert.deepEqual(await service.updateProject("missing", { name: "Nope" }), { kind: "not_found" });
+});
+
+
+test("deletes a project and its project memories", async () => {
+    const db = fakePrisma();
+    const service = createProjectService({ prismaClient: db });
+    const project = await service.createProject({ name: "Temporary workspace" });
+    await service.addProjectMemory(project.id, { content: "A temporary note." });
+    assert.deepEqual(await service.deleteProject(project.id), { kind: "deleted" });
+    assert.equal(db.state.projects.length, 0);
+    assert.equal(db.state.memories.length, 0);
+    assert.deepEqual(await service.deleteProject(project.id), { kind: "not_found" });
 });
