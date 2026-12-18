@@ -156,26 +156,28 @@ function createTaskWorker({
                 ...(taskIdFilter ? { id: taskIdFilter } : {}),
                 autoRun: true,
                 nextRunAt: { lte: currentTime },
-                AND: [
+                OR: [
+                    // Planning is preparation only, so it may run before approval.
+                    { status: { in: ["queued", "planning_failed"] } },
                     {
-                        OR: [
-                            { requiresApproval: false },
-                            { approvalStatus: "approved" }
+                        AND: [
+                            { status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
+                            { OR: [{ requiresApproval: false }, { approvalStatus: "approved" }] }
                         ]
                     },
                     {
+                        status: "planning",
+                        workerId: { not: null },
                         OR: [
-                            { status: { in: ["queued", "planning_failed", "planned", "execution_failed", "awaiting_approval"] } },
+                            { leaseExpiresAt: { lte: currentTime } },
+                            { leaseExpiresAt: null }
+                        ]
+                    },
+                    {
+                        AND: [
+                            { status: "running" },
+                            { OR: [{ requiresApproval: false }, { approvalStatus: "approved" }] },
                             {
-                                status: "planning",
-                                workerId: { not: null },
-                                OR: [
-                                    { leaseExpiresAt: { lte: currentTime } },
-                                    { leaseExpiresAt: null }
-                                ]
-                            },
-                            {
-                                status: "running",
                                 OR: [
                                     { leaseExpiresAt: { lte: currentTime } },
                                     { leaseExpiresAt: null }
@@ -419,7 +421,7 @@ function createTaskWorker({
                     }
                     continue;
                 }
-                if (!isTaskApproved(task)) continue;
+                if (!isTaskApproved(task) && !["queued", "planning_failed", "planning"].includes(task.status)) continue;
                 if (task.status === "awaiting_approval" && hasPendingStepApproval(task)) continue;
 
                 const promise = Promise.resolve()
