@@ -1,4 +1,5 @@
 const prisma = require("../database/prismaClient");
+const { logger } = require("./logger");
 
 const EVENT_TYPES = Object.freeze([
     "task_created",
@@ -32,14 +33,24 @@ async function createTaskEvent(taskId, type, message, metadata, client = prisma)
         throw new TypeError("Task event message must contain 1 to 240 characters.");
     }
     if (!client.agentTaskEvent || typeof client.agentTaskEvent.create !== "function") return null;
-    return client.agentTaskEvent.create({
-        data: {
+    try {
+        return await client.agentTaskEvent.create({
+            data: {
+                taskId,
+                type,
+                message: message.trim(),
+                ...(metadata === undefined || metadata === null ? {} : { metadata: cleanMetadata(metadata) })
+            }
+        });
+    } catch (error) {
+        // Activity logging must never block task creation, planning, approval, or execution.
+        logger.warn("Task activity event could not be persisted", {
             taskId,
-            type,
-            message: message.trim(),
-            ...(metadata === undefined || metadata === null ? {} : { metadata: cleanMetadata(metadata) })
-        }
-    });
+            eventType: type,
+            errorName: typeof error?.name === "string" ? error.name : "Error"
+        });
+        return null;
+    }
 }
 
 async function listTaskEvents(taskId, { limit = 100, before } = {}, client = prisma) {
