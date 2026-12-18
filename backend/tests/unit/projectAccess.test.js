@@ -66,3 +66,26 @@ test("requires a token when creating a task inside a project", () => {
     assert.equal(res.statusCode, 401);
     assert.equal(nextCalled, false);
 });
+
+
+test("protects the task list when it contains project-linked tasks", async () => {
+    const middleware = createProjectAccessMiddleware({
+        getSecret: () => SECRET,
+        getTasks: async () => [{ id: "task-1", projectId: "project-1" }]
+    });
+    const res = responseRecorder();
+    let nextCalled = false;
+    await middleware.requireProjectTasksAccess({ headers: {} }, res, () => { nextCalled = true; });
+    assert.equal(res.statusCode, 401);
+    assert.equal(nextCalled, false);
+});
+
+test("keeps the task list available without a token when it contains only legacy tasks", async () => {
+    const middleware = createProjectAccessMiddleware({
+        getSecret: () => SECRET,
+        getTasks: async () => [{ id: "task-1", projectId: null }]
+    });
+    let nextCalled = false;
+    await middleware.requireProjectTasksAccess({ headers: {} }, responseRecorder(), () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+});
