@@ -55,7 +55,7 @@ function sanitizeTaskAttachments(task) {
 }
 
 function createAgentTaskService({ prismaClient = prisma, now = () => new Date(), loggerInstance = logger } = {}) {
-async function createAgentTask({ title, description, priority = 0, projectId = null, autoRun = false, requiresApproval = false } = {}) {
+async function createAgentTask({ title, description, priority = 0, projectId = null, autoRun = false, requiresApproval = false, scheduledAt = null } = {}) {
     if (typeof description !== "string" || !description.trim()) {
         throw new TypeError("Task description is required.");
     }
@@ -81,6 +81,16 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
     if (typeof autoRun !== "boolean") throw new TypeError("Automatic execution preference must be a boolean.");
     if (typeof requiresApproval !== "boolean") throw new TypeError("Approval preference must be a boolean.");
 
+    let nextRunAt = now();
+    if (scheduledAt !== null && scheduledAt !== undefined && scheduledAt !== "") {
+        if (typeof scheduledAt !== "string") throw new TypeError("Scheduled start must be a valid ISO date string.");
+        const parsedSchedule = new Date(scheduledAt);
+        if (Number.isNaN(parsedSchedule.getTime())) throw new TypeError("Scheduled start must be a valid date.");
+        if (parsedSchedule.getTime() <= now().getTime()) throw new TypeError("Scheduled start must be in the future.");
+        if (!autoRun) throw new TypeError("Automatic execution must be enabled to schedule a task.");
+        nextRunAt = parsedSchedule;
+    }
+
     if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
         throw new TypeError("Project id must be a non-empty string.");
     }
@@ -97,6 +107,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
             autoRun,
             requiresApproval,
             approvalStatus: requiresApproval ? "pending" : "not_required",
+            nextRunAt,
             ...(projectId ? { projectId } : {})
         },
         include: {
@@ -106,6 +117,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
     });
     await createTaskEvent(createdTask.id, "task_created", "Task created.", {
         autoRun: createdTask.autoRun,
+        scheduledAt: scheduledAt ? nextRunAt.toISOString() : null,
         requiresApproval: createdTask.requiresApproval,
         projectId: createdTask.projectId || null
     }, prismaClient);
