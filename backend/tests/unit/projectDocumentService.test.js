@@ -57,6 +57,6 @@ test("enforces project document count and combined storage limits", async () => 
     const service = createProjectDocumentService({ prismaClient: db, extractDocument: async () => ({ name: "brief.txt", content: "x".repeat(20000) }) });
     db.agentProjectDocument.findMany = async () => Array.from({ length: 50 }, () => ({ size: 1 }));
     await assert.rejects(service.addProjectDocument("p1", {}), /at most 50/);
-    db.agentProjectDocument.findMany = async () => [{ size: 2_000_000 }];
+    db.agentProjectDocument.findMany = async () => [{ size: 2 * 1024 * 1024 }];
     await assert.rejects(service.addProjectDocument("p1", {}), /2 MB combined/);
 });
