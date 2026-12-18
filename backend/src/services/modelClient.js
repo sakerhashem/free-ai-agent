@@ -46,7 +46,10 @@ async function sendToModelRequest(model, messages, options = {}) {
                     parts: [{ text: message.content }]
                 })),
                 generationConfig: {
-                    maxOutputTokens: maxTokens
+                    maxOutputTokens: maxTokens,
+                    ...(options.responseFormat === "json_object"
+                        ? { responseMimeType: "application/json" }
+                        : {})
                 }
             },
             {
@@ -115,7 +118,10 @@ async function sendToModelRequest(model, messages, options = {}) {
                     content: message.content
                 }))
             ],
-            max_tokens: maxTokens
+            max_tokens: maxTokens,
+            ...(options.responseFormat === "json_object"
+                ? { response_format: { type: "json_object" } }
+                : {})
         },
         {
             headers: {
