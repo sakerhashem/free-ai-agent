@@ -5,7 +5,7 @@ const createTaskWorker = require("../../src/services/taskWorker");
 const { SAFE_TOOLS } = require("../../src/services/taskTools");
 const { isValidFinalReport, REPORT_FORMAT_V2 } = require("../../src/services/taskResultValidation");
 
-const TEST_TASK_ID = "a813d304-e353-4e2b-8896-bf985972d55b";
+const TEST_TASK_ID = process.env.ISOLATED_TASK_ID?.trim() || "";
 const ENABLED = process.env.RUN_ISOLATED_TASK_WORKER_INTEGRATION === "1";
 const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const snapshotTasks = tasks => tasks
@@ -30,6 +30,7 @@ test("isolated worker executes only the explicitly configured existing test task
         const connectivity = await prisma.$queryRaw`SELECT 1 AS reachable`;
         assert.equal(Number(connectivity[0].reachable), 1, "PostgreSQL must be reachable");
 
+        assert.ok(TEST_TASK_ID, "set ISOLATED_TASK_ID to the exact task id created for this integration run");
         const initial = await prisma.agentTask.findUnique({
             where: { id: TEST_TASK_ID },
             include: { steps: { orderBy: { stepNumber: "asc" } } }
