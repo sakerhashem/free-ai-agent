@@ -19,12 +19,10 @@ function createSecurityMiddleware({
 
     const corsMiddleware = cors({
         origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) {
-                return callback(null, true);
-            }
-
+            if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
             return callback(new Error("Not allowed by CORS"));
-        }
+        },
+        credentials: true
     });
 
     const apiLimiter = rateLimit({
