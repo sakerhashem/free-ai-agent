@@ -28,6 +28,7 @@ function makeTask(overrides = {}) {
         id: "recovery-test",
         title: "Recovery test",
         description: "Test task recovery",
+        autoRun: true,
         status: "planning_failed",
         attempts: 1,
         maxAttempts: 3,
