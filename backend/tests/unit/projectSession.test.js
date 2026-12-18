@@ -15,7 +15,7 @@ test("rejects tampered sessions, wrong secrets and malformed tokens", () => {
     const now = 1_800_000_000_000;
     const token = createProjectSessionToken(SECRET, now);
     assert.equal(verifyProjectSessionToken(token, "another-secret-with-at-least-32-bytes", now), false);
-    assert.equal(verifyProjectSessionToken(token.replace(/.$/, "x"), SECRET, now), false);
+    assert.equal(verifyProjectSessionToken(token.replace(/\\.([A-Za-z0-9_-])/, (_, char) => `.${char === "a" ? "b" : "a"}`), SECRET, now), false);
     assert.equal(verifyProjectSessionToken("not-a-session", SECRET, now), false);
 });
 
