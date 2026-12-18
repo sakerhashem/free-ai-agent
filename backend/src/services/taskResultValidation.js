@@ -427,18 +427,17 @@ function deriveClaimValidationStatus(claim, snapshotSources) {
 function claimEvidenceUrlsMatchSteps(report, steps) {
     if (report?.claimEvidence === undefined) return true;
 
-    const searchUrls = new Set();
+    const researchUrls = new Set();
     for (const step of steps || []) {
-        if (step.toolName !== "web_search" || !Array.isArray(step.output?.results)) continue;
-
-        for (const result of step.output.results) {
-            if (typeof result?.url !== "string") continue;
-            try {
+        if (step.toolName === "web_search" && Array.isArray(step.output?.results)) {
+            for (const result of step.output.results) {
+                if (typeof result?.url !== "string") continue;
                 const url = normalizeReportSourceUrl(result.url);
-                if (url) searchUrls.add(url);
-            } catch {
-                continue;
+                if (url) researchUrls.add(url);
             }
+        } else if (step.toolName === "web_extract" && typeof step.output?.url === "string") {
+            const url = normalizeReportSourceUrl(step.output.url);
+            if (url) researchUrls.add(url);
         }
     }
 
@@ -453,7 +452,7 @@ function claimEvidenceUrlsMatchSteps(report, steps) {
         source.provenance.length > 0 &&
         source.provenance.every(provenance =>
             typeof provenance?.requestedUrl === "string" &&
-            searchUrls.has(provenance.requestedUrl)
+            researchUrls.has(provenance.requestedUrl)
         )
     );
 }
