@@ -801,6 +801,42 @@ test("validates claim structure and discards model-provided quotes as evidence",
     );
 });
 
+test("assigns stable claim IDs when the report model omits them", () => {
+    const report = claimReport([{
+        claimText: "Seller fees are documented.",
+        reportSection: "findings",
+        reportIndex: 0,
+        sourceUrls: [CLAIM_URL],
+        evidenceQuotes: []
+    }]);
+    const [claim] = validateAllClaims(report, claimSources());
+    assert.equal(claim.claimId, "findings-1");
+});
+
+test("resolves a claimed search URL only through unique validated redirect provenance", () => {
+    const requestedUrl = "https://example.test/redirect";
+    const finalUrl = "https://example.test/final-report";
+    const sources = [sourceEvidenceFixture(finalUrl, CLAIM_QUOTE, {
+        requestedUrl,
+        redirectChain: [requestedUrl, finalUrl]
+    })];
+    const report = claimReport([claimFixture({ sourceUrls: [requestedUrl] })]);
+    const [claim] = validateAllClaims(report, sources);
+    assert.deepEqual(claim.sourceUrls, [finalUrl]);
+
+    const ambiguousSources = [
+        ...sources,
+        sourceEvidenceFixture("https://example.test/another-final", CLAIM_QUOTE, {
+            requestedUrl,
+            redirectChain: [requestedUrl, "https://example.test/another-final"]
+        })
+    ];
+    assert.throws(
+        () => validateAllClaims(report, ambiguousSources),
+        /not in validated source evidence/
+    );
+});
+
 test("uses only deterministic, verifier-derived summary and missing information", () => {
     const supported = verifiedClaimFixture();
     const report = {
