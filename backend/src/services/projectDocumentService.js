@@ -3,7 +3,7 @@ const { extractTaskAttachment, MAX_UPLOAD_BYTES } = require("./taskDocumentExtra
 const { validateTaskAttachment } = require("./taskAttachmentService");
 
 const MAX_PROJECT_DOCUMENTS = 50;
-const MAX_PROJECT_DOCUMENT_CHARS = 500000;
+const MAX_PROJECT_DOCUMENT_BYTES = 2 * 1024 * 1024;
 
 function createProjectDocumentService({ prismaClient = prisma, extractDocument = extractTaskAttachment } = {}) {
     async function addProjectDocument(projectId, input) {
@@ -17,7 +17,7 @@ function createProjectDocumentService({ prismaClient = prisma, extractDocument =
         });
         if (documents.length >= MAX_PROJECT_DOCUMENTS) throw new TypeError(`A project can contain at most ${MAX_PROJECT_DOCUMENTS} documents.`);
         const currentBytes = documents.reduce((total, document) => total + (Number(document.size) || 0), 0);
-        if (currentBytes + validated.size > MAX_PROJECT_DOCUMENT_CHARS * 4) {
+        if (currentBytes + validated.size > MAX_PROJECT_DOCUMENT_BYTES) {
             throw new TypeError("Project documents exceed the 2 MB combined storage limit.");
         }
         const document = await prismaClient.agentProjectDocument.create({
@@ -53,4 +53,4 @@ function createProjectDocumentService({ prismaClient = prisma, extractDocument =
 }
 
 const defaultService = createProjectDocumentService();
-module.exports = { ...defaultService, createProjectDocumentService, MAX_PROJECT_DOCUMENTS, MAX_PROJECT_DOCUMENT_CHARS, MAX_UPLOAD_BYTES };
+module.exports = { ...defaultService, createProjectDocumentService, MAX_PROJECT_DOCUMENTS, MAX_PROJECT_DOCUMENT_CHARS, MAX_UPLOAD_BYTES, MAX_PROJECT_DOCUMENT_BYTES };
