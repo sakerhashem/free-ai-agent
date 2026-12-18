@@ -10,14 +10,25 @@ const {
 
 process.env.TASK_REPORT_HMAC_SECRET = "test-only-report-signing-secret-32-bytes-minimum";
 
-function completedTask(id, title, summary = "A verified historical project summary.") {
+function completedTask(id, title) {
     const step = { stepNumber: 1, status: "completed", toolName: "analyze_text", output: { analysis: "Stored result" } };
-    const claimEvidence = [];
+    const originalClaimText = "A verified historical finding from the earlier task.";
+    const claimEvidence = [{
+        claimId: "C1",
+        claimText: renderVerifiedClaimText(originalClaimText, "insufficient_evidence"),
+        originalClaimText,
+        reportSection: "findings",
+        reportIndex: 0,
+        validationStatus: "insufficient_evidence",
+        sourceUrls: [],
+        evidenceQuotes: [],
+        sourceAssessments: []
+    }];
     const result = signFinalReport({
         format: "task-final-report-v2",
         taskId: id,
         summary: buildVerifiedSummary(claimEvidence),
-        findings: ["A verified historical finding from the earlier task."],
+        findings: [claimEvidence[0].claimText],
         comparisons: [],
         conclusions: [],
         missingInformation: buildClaimMissingInformation(claimEvidence),
@@ -26,9 +37,6 @@ function completedTask(id, title, summary = "A verified historical project summa
         claimEvidenceSnapshot: { sources: [] },
         stepResults: [{ stepNumber: 1, output: step.output }]
     });
-    result.summary = summary;
-    // Re-sign after changing the summary so integrity checks remain meaningful.
-    signFinalReport(result);
     return { id, title, status: "completed", result, steps: [step] };
 }
 
