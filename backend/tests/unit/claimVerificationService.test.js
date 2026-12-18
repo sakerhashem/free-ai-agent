@@ -59,6 +59,7 @@ test("does not treat two reviews from the same model configuration as independen
     const results = await verifyClaims(claims, sourceMap, {
         ask: async (_messages, options) => {
             calls.push(options);
+            assert.equal(options.responseFormat, "json_object");
             return response();
         }
     });
