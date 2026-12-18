@@ -151,6 +151,7 @@ function createTaskWorker({
         return {
             where: {
                 ...(taskIdFilter ? { id: taskIdFilter } : {}),
+                autoRun: true,
                 nextRunAt: { lte: currentTime },
                 AND: [
                     {

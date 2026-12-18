@@ -54,7 +54,7 @@ function sanitizeTaskAttachments(task) {
 }
 
 function createAgentTaskService({ prismaClient = prisma, now = () => new Date(), loggerInstance = logger } = {}) {
-async function createAgentTask({ title, description, priority = 0, projectId = null } = {}) {
+async function createAgentTask({ title, description, priority = 0, projectId = null, autoRun = false } = {}) {
     if (typeof description !== "string" || !description.trim()) {
         throw new TypeError("Task description is required.");
     }
@@ -77,6 +77,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
     if (!Number.isInteger(priority) || priority < 0 || priority > 10) {
         throw new TypeError("Priority must be an integer between 0 and 10.");
     }
+    if (typeof autoRun !== "boolean") throw new TypeError("Automatic execution preference must be a boolean.");
 
     if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
         throw new TypeError("Project id must be a non-empty string.");
@@ -91,6 +92,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
             title: cleanTitle,
             description: cleanDescription,
             priority,
+            autoRun,
             ...(projectId ? { projectId } : {})
         },
         include: {
@@ -258,7 +260,7 @@ async function retryAgentTask(id) {
     });
 }
 
-async function updateAgentTask(id, { title, description, priority, projectId } = {}) {
+async function updateAgentTask(id, { title, description, priority, projectId, autoRun } = {}) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id },
@@ -319,6 +321,11 @@ async function updateAgentTask(id, { title, description, priority, projectId } =
             workerId: null,
             leaseExpiresAt: null
         };
+
+        if (autoRun !== undefined) {
+            if (typeof autoRun !== "boolean") throw new TypeError("Automatic execution preference must be a boolean.");
+            updateData.autoRun = autoRun;
+        }
 
         if (projectId !== undefined) {
             if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {

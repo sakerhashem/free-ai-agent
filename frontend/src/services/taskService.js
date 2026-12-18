@@ -45,11 +45,11 @@ export async function getTask(id) {
     return data.task;
 }
 
-export async function createTask({ title, description, priority, projectId = null }) {
+export async function createTask({ title, description, priority, projectId = null, autoRun = false }) {
     const response = await apiFetch(`${API_URL}/tasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, priority, ...(projectId ? { projectId } : {}) })
+        body: JSON.stringify({ title, description, priority, autoRun, ...(projectId ? { projectId } : {}) })
     });
     const data = await readResponse(response, "Failed to create task.");
     return data.task;
@@ -111,11 +111,11 @@ export async function retryTask(id) {
     return data.task;
 }
 
-export async function updateTask(id, { title, description, priority, projectId }) {
+export async function updateTask(id, { title, description, priority, projectId, autoRun }) {
     const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, priority, ...(projectId !== undefined ? { projectId } : {}) })
+        body: JSON.stringify({ title, description, priority, ...(projectId !== undefined ? { projectId } : {}), ...(autoRun !== undefined ? { autoRun } : {}) })
     });
     const data = await readResponse(response, "Failed to update task.");
     return data.task;

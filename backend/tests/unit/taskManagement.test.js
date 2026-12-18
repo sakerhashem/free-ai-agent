@@ -249,6 +249,24 @@ test("updates title, description and priority of a queued task", async () => {
     assert.equal(db.state.task.status, "queued");
 });
 
+test("allows users to opt a non-running task into or out of automatic worker execution", async () => {
+    const db = makeDb(baseTask({ status: "queued", autoRun: false }));
+    const service = createAgentTaskService({ prismaClient: db, loggerInstance: silentLogger });
+    const enabled = await service.updateAgentTask("task-1", { autoRun: true });
+    assert.equal(enabled.kind, "updated");
+    assert.equal(enabled.task.autoRun, true);
+    const disabled = await service.updateAgentTask("task-1", { autoRun: false });
+    assert.equal(disabled.kind, "updated");
+    assert.equal(disabled.task.autoRun, false);
+});
+
+test("rejects non-boolean automatic execution preferences", async () => {
+    const db = makeDb(baseTask({ status: "queued", autoRun: false }));
+    const service = createAgentTaskService({ prismaClient: db, loggerInstance: silentLogger });
+    await assert.rejects(service.updateAgentTask("task-1", { autoRun: "yes" }), /must be a boolean/);
+    assert.equal(db.state.task.autoRun, false);
+});
+
 test("updating description invalidates the plan and removes steps", async () => {
     const db = makeDb(baseTask({ status: "planned", plan: { steps: [] } }), [
         baseStep({ status: "pending" })

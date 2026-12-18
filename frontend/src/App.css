@@ -1983,3 +1983,18 @@
 .project-document-preview { margin: 16px 0 24px; padding: 16px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
 .project-document-preview pre { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #334155; }
 @media (max-width: 640px) { .project-document-item { align-items: flex-start; flex-direction: column; } }
+
+
+.task-auto-run-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    line-height: 1.45;
+    cursor: pointer;
+}
+
+.task-auto-run-option input[type="checkbox"] {
+    width: auto;
+    flex: 0 0 auto;
+    margin-top: 0.2rem;
+}

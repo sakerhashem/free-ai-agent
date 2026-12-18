@@ -11,6 +11,7 @@ const taskFixture = () => ({
     id: "task-1",
     title: "Research topic",
     description: "Research the topic and summarize findings.",
+    autoRun: true,
     status: "queued",
     attempts: 0,
     maxAttempts: 3,
@@ -60,7 +61,8 @@ function createFakePrisma({ failCreateMany = false } = {}) {
             updateMany: async ({ where, data }) => {
                 const matches = task.id === where.id &&
                     task.status === where.status &&
-                    (where.workerId === undefined || task.workerId === where.workerId);
+                    (where.workerId === undefined || task.workerId === where.workerId) &&
+                    (where.autoRun === undefined || task.autoRun === where.autoRun);
                 if (!matches) return { count: 0 };
                 Object.assign(task, data);
                 return { count: 1 };
