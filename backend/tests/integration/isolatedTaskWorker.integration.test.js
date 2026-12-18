@@ -34,6 +34,7 @@ test("isolated worker executes only the explicitly configured existing test task
             include: { steps: { orderBy: { stepNumber: "asc" } } }
         });
         assert.ok(initial, "the explicitly named integration task must exist");
+        assert.equal(initial.autoRun, true, "integration task must be explicitly opted into automatic execution");
         assert.ok(initial.steps.length > 0, "integration task must have persisted steps");
         assert.ok(
             initial.steps.every(step => Object.hasOwn(SAFE_TOOLS, step.toolName)),
