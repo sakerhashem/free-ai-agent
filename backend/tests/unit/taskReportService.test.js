@@ -405,6 +405,33 @@ test("accepts JSON inside a markdown code fence", async () => {
     assert.equal(result.findings.length, 1);
 });
 
+test("includes the exact safe validation reason when repairing malformed report JSON", async () => {
+    const calls = [];
+    const createReport = createTaskReportService({
+        summarize: async messages => {
+            calls.push(messages);
+            return { text: "Still not valid JSON" };
+        }
+    });
+
+    await assert.rejects(
+        createReport(task, [{
+            stepNumber: 1,
+            status: "completed",
+            title: "Seller fees",
+            toolName: "web_search",
+            output: {
+                query: "seller fees",
+                results: [{ title: "Seller fees", url: CLAIM_URL }]
+            }
+        }]),
+        error => error.service === "task_report_output"
+    );
+
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].at(-1).content, /Final report response was not valid JSON/);
+});
+
 test("repairs invalid JSON exactly once with the same stored evidence and schema", async () => {
     const calls = [];
     const expected = {
