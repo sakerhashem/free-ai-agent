@@ -466,3 +466,44 @@ test("accepts only a single public HTTPS URL for web_extract planner steps", () 
         { stepNumber: 1, title: "Read page", description: "Read the whole page and summarize it.", toolName: "web_extract" }
     ] })), /invalid web_extract URL/);
 });
+
+
+test("rejects planner-invented extraction URLs and regenerates a search-first plan", async () => {
+    const prismaClient = createFakePrisma();
+    const calls = [];
+    const invented = JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Search fees", description: "Belgian marketplace seller fees", toolName: "web_search" },
+        { stepNumber: 2, title: "Extract fee page", description: "https://example.com/seller-fees", toolName: "web_extract", dependsOn: [1] }
+    ] });
+    const corrected = JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Search fees", description: "Belgian marketplace seller fees", toolName: "web_search" },
+        { stepNumber: 2, title: "Compare evidence", description: "Compare fees and seller requirements using search results.", toolName: "analyze_text", dependsOn: [1] }
+    ] });
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async (_task, options) => {
+            calls.push(options);
+            return calls.length === 1 ? invented : corrected;
+        },
+        loggerInstance: silentLogger
+    });
+
+    const result = await planner.planTask(taskFixture());
+    assert.equal(result.kind, "planned");
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].correction, /do not use web_extract/i);
+    assert.deepEqual(prismaClient.steps.map(step => step.toolName), ["web_search", "analyze_text"]);
+});
+
+test("allows web_extract only for an exact HTTPS URL supplied by the user", () => {
+    const { validateExtractUrlsAreUserSupplied } = require("../../src/services/taskPlanner");
+    const steps = parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Read supplied page", description: "https://example.org/fees", toolName: "web_extract" }
+    ] }));
+    assert.equal(validateExtractUrlsAreUserSupplied(steps, {
+        description: "Please review https://example.org/fees."
+    }), steps);
+    assert.throws(() => validateExtractUrlsAreUserSupplied(steps, taskFixture()), {
+        code: "PLANNER_EXTRACT_URL_NOT_USER_SUPPLIED"
+    });
+});
