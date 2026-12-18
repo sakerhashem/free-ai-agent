@@ -362,7 +362,8 @@ async function runPass({
     sourceMap,
     timeoutMs,
     maxTokens,
-    requiredContextTokens
+    requiredContextTokens,
+    excludedModelConfigurations = []
 }) {
     let response;
     try {
@@ -390,7 +391,17 @@ async function runPass({
                 messages,
                 `${instruction}\n${repairInstruction(firstError)}`,
                 timeoutMs,
-                { maxTokens, requiredContextTokens, responseFormat: "json_object" }
+                {
+                    maxTokens,
+                    requiredContextTokens,
+                    responseFormat: "json_object",
+                    excludedModelConfigurations: [
+                        ...new Set([
+                            ...excludedModelConfigurations,
+                            modelConfiguration(response)
+                        ].filter(Boolean))
+                    ]
+                }
             );
             return {
                 results: parsePassResponse(responseText(response), claims, sourceMap),
@@ -561,7 +572,8 @@ async function verifyClaims(claims, sourceMap, {
             sourceMap,
             timeoutMs,
             maxTokens: bundle.maxTokens,
-            requiredContextTokens: bundle.requiredContextTokens
+            requiredContextTokens: bundle.requiredContextTokens,
+            excludedModelConfigurations: [primary.modelConfiguration].filter(Boolean)
         });
         for (const result of combineAssessments(primary, challenge, sourceMap, bundle.claims)) {
             const originalClaimId = originalClaimIds.get(result.claimId) || result.claimId;
