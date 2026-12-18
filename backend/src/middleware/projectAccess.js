@@ -81,7 +81,12 @@ function createProjectAccessMiddleware({
         return requireProjectAccess(req, res, next);
     }
 
-    return { requireProjectAccess, requireProjectTaskAccess, requireProjectTasksAccess, requireProjectAccessForTaskCreation, isAuthorized };
+    function requireProjectAccessForTaskUpdate(req, res, next) {
+        if (!Object.prototype.hasOwnProperty.call(req.body || {}, "projectId") || !req.body.projectId) return next();
+        return requireProjectAccess(req, res, next);
+    }
+
+    return { requireProjectAccess, requireProjectTaskAccess, requireProjectTasksAccess, requireProjectAccessForTaskCreation, requireProjectAccessForTaskUpdate, isAuthorized };
 }
 
 module.exports = { createProjectAccessMiddleware, createProjectSessionToken, verifyProjectSessionToken, PROJECT_SESSION_COOKIE, PROJECT_SESSION_TTL_MS };
