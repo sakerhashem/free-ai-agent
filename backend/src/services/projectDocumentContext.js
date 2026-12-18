@@ -2,7 +2,7 @@ const MAX_PROJECT_DOCUMENT_CONTEXT_CHARS = 6000;
 const MAX_PROJECT_DOCUMENTS_IN_CONTEXT = 10;
 
 function clean(value, maxLength) {
-    return String(value || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, maxLength);
+    return String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, maxLength);
 }
 
 function buildProjectDocumentContext(project, { maxChars = MAX_PROJECT_DOCUMENT_CONTEXT_CHARS, maxDocuments = MAX_PROJECT_DOCUMENTS_IN_CONTEXT } = {}) {
