@@ -497,8 +497,11 @@ function classifyReportFailure(error, response) {
     return { validationStage: "report_validation", safeFailureCode: "unknown_validation_failure" };
 }
 
-function buildRepairMessages(messages, failure, previousOutput) {
+function buildRepairMessages(messages, failure, previousOutput, validationMessage = "") {
     const correction = REPAIR_DETAILS[failure.safeFailureCode] || REPAIR_DETAILS.unknown_validation_failure;
+    const validationDetail = String(validationMessage || "")
+        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+        .slice(0, 240);
     const rejectedOutput = Array.from(typeof previousOutput === "string" ? previousOutput : "")
         .map(character => {
             const codePoint = character.codePointAt(0);
@@ -513,6 +516,7 @@ function buildRepairMessages(messages, failure, previousOutput) {
         validationStage: failure.validationStage,
         safeFailureCode: failure.safeFailureCode,
         correction,
+        validationDetail,
         rejectedOutput
     });
     const repairMessages = [
@@ -1288,7 +1292,8 @@ function createTaskReportService({
                 repairMessages = buildRepairMessages(
                     messages,
                     firstFailure,
-                    responseText(response)
+                    responseText(response),
+                    firstError.message
                 );
             } catch (error) {
                 markPermanentPromptError(error, task.id, loggerInstance);
