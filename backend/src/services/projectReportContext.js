@@ -6,7 +6,7 @@ const MAX_CONTEXT_CHARS = 6000;
 
 function cleanText(value, limit) {
     if (typeof value !== "string") return "";
-    return value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, limit);
+    return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
 function buildProjectReportContext(project, {
@@ -40,15 +40,15 @@ function buildProjectReportContext(project, {
                 .slice(0, 6).map(item => cleanText(item, 220))
         ].filter(Boolean);
         if (!sections.length) continue;
-        const heading = `Prior task: ${cleanText(task.title, 120)}\\n`;
-        const body = sections.join("\\n- ");
+        const heading = `Prior task: ${cleanText(task.title, 120)}\n`;
+        const body = sections.join("\n- ");
         const entry = `${heading}- ${body}`;
         if (remaining <= heading.length + 20) break;
         const bounded = entry.slice(0, remaining);
         entries.push(bounded);
         remaining -= bounded.length + 2;
     }
-    return entries.join("\\n\\n").slice(0, characterLimit);
+    return entries.join("\n\n").slice(0, characterLimit);
 }
 
 module.exports = { buildProjectReportContext, DEFAULT_REPORT_LIMIT, DEFAULT_CONTEXT_CHARS, MAX_CONTEXT_CHARS };
