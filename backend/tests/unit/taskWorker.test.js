@@ -561,6 +561,37 @@ test("discovers an expired running lease for recovery", async () => {
     await worker.stop();
 });
 
+test("plans auto-run tasks before human approval but never executes them", async () => {
+    const approvalTask = makeTask("approval-plan", {
+        status: "queued",
+        requiresApproval: true,
+        approvalStatus: "pending"
+    });
+    const db = makeDatabase([approvalTask]);
+    const plannedIds = [];
+    const executedIds = [];
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-approval-plan",
+        config: workerConfig(),
+        loggerInstance: silentLogger,
+        planTask: async task => {
+            plannedIds.push(task.id);
+            return {
+                kind: "planned",
+                task: { ...task, status: "awaiting_approval", requiresApproval: true, approvalStatus: "pending" }
+            };
+        },
+        executeTask: async taskId => { executedIds.push(taskId); return { kind: "completed" }; }
+    });
+
+    assert.equal(await worker.pollOnce(), 1);
+    await waitFor(() => plannedIds.length === 1);
+    assert.deepEqual(plannedIds, ["approval-plan"]);
+    assert.deepEqual(executedIds, []);
+    await worker.stop();
+});
+
 test("does not process cancelled or unapproved tasks", async () => {
     const db = makeDatabase([
         makeTask("cancelled", { status: "cancelled" }),
