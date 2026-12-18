@@ -41,6 +41,13 @@ function responseText(response) {
     return response?.answer?.text;
 }
 
+function assertVerifierResponseNotTruncated(response) {
+    const finishReason = response?.finishReason ?? response?.answer?.finishReason;
+    if (finishReason === "length" || finishReason === "MAX_TOKENS") {
+        throw new Error("Claim verifier response was truncated by the provider output-token limit.");
+    }
+}
+
 function estimateTokenUpperBound(value) {
     // UTF-8 bytes conservatively bound token counts for byte-level tokenizers.
     return Buffer.byteLength(value, "utf8");
@@ -371,6 +378,7 @@ async function runPass({
             maxTokens,
             requiredContextTokens,
             responseFormat: "json_object",
+            includeResponseMetadata: true,
             excludedModelConfigurations
         });
     } catch (error) {
@@ -381,6 +389,7 @@ async function runPass({
     }
 
     try {
+        assertVerifierResponseNotTruncated(response);
         return {
             results: parsePassResponse(responseText(response), claims, sourceMap),
             modelConfiguration: modelConfiguration(response)
@@ -396,6 +405,7 @@ async function runPass({
                     maxTokens,
                     requiredContextTokens,
                     responseFormat: "json_object",
+                    includeResponseMetadata: true,
                     excludedModelConfigurations: [
                         ...new Set([
                             ...excludedModelConfigurations,
@@ -404,6 +414,7 @@ async function runPass({
                     ]
                 }
             );
+            assertVerifierResponseNotTruncated(response);
             return {
                 results: parsePassResponse(responseText(response), claims, sourceMap),
                 modelConfiguration: modelConfiguration(response)
