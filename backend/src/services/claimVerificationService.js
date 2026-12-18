@@ -26,7 +26,8 @@ function repairInstruction(validationError) {
         .slice(0, 240);
     return "Your previous response failed validation: " + reason + "\n" +
         "Re-evaluate the exact supplied claims and complete source texts. Return exactly one JSON object and nothing else: no Markdown, code fences, commentary, or trailing text.\n" +
-        "Copy every evidenceQuotes value verbatim from one exact contiguous passage in that source. Do not paraphrase, normalize, reconstruct, or combine text. The quote must match the source character-for-character apart from surrounding JSON escaping. If you cannot identify an exact passage of at least 12 characters that supports the assessment, use assessment \"insufficient_evidence\" and evidenceQuotes []. Never invent or approximate a quote.\n" +
+        "For EACH source assessment, evidenceQuotes MUST contain zero or one string only (maximum of one quote). Never return multiple evidenceQuotes for a source. For a non-insufficient assessment, return exactly one quote; for \"insufficient_evidence\", return evidenceQuotes [].\\n" +
+        "Copy the single evidenceQuotes value verbatim from one exact contiguous passage in that source. Do not paraphrase, normalize, reconstruct, or combine text. The quote must match the source character-for-character apart from surrounding JSON escaping. If you cannot identify an exact passage of at least 12 characters that supports the assessment, use assessment \"insufficient_evidence\" and evidenceQuotes []. Never invent or approximate a quote.\\n" +
         "Use only the supplied claim IDs and source URLs. Include every expected claim and every listed source exactly once. Keep the required schema and allowed assessment values. Do not repeat any invalid previous quote.";
 }function normalizeEvidenceText(value) {
     return typeof value === "string"

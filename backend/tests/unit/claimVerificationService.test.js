@@ -273,6 +273,40 @@ test("repairs invented quotes by requiring exact source text or insufficient evi
     );
 });
 
+
+test("repairs source assessments that contain too many evidence quotes", async () => {
+    const secondQuote = "The commission applies to completed sales.";
+    let calls = 0;
+    const repaired = await verifyClaims(claims, sourceMap, {
+        ask: async (_messages, options) => {
+            calls += 1;
+            const isRepair = /Your previous response failed validation/i.test(options.systemInstruction);
+            if (calls === 1) {
+                return response("supported", [quote, secondQuote], {
+                    provider: "ProviderA",
+                    model: "review-model"
+                });
+            }
+            if (isRepair) {
+                assert.match(options.systemInstruction, /maximum of one quote/i);
+                assert.match(options.systemInstruction, /never return multiple evidenceQuotes/i);
+                return response("supported", [quote], {
+                    provider: "ProviderA",
+                    model: "review-model"
+                });
+            }
+            return response("supported", [quote], {
+                provider: "ProviderB",
+                model: "challenge-model"
+            });
+        }
+    });
+
+    assert.equal(calls, 3);
+    assert.equal(repaired[0].validationStatus, "supported");
+    assert.deepEqual(repaired[0].evidenceQuotes, [{ sourceUrl, quote }]);
+});
+
 test("rejects overlong verifier quotes that exceed the bounded output schema", async () => {
     const longQuote = "q".repeat(501);
     const longSourceMap = new Map([[sourceUrl, {
