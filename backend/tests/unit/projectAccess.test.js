@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createProjectAccessMiddleware } = require("../../src/middleware/projectAccess");
+const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSION_COOKIE } = require("../../src/middleware/projectAccess");
 
 const SECRET = "project-memory-test-secret-with-at-least-32-bytes";
 
@@ -99,6 +99,29 @@ test("falls back to the legacy task lookup when no existence check is provided",
     const res = responseRecorder();
     let nextCalled = false;
     await middleware.requireProjectTasksAccess({ headers: {} }, res, () => { nextCalled = true; });
+    assert.equal(res.statusCode, 401);
+    assert.equal(nextCalled, false);
+});
+
+test("accepts a valid signed HttpOnly project session cookie", () => {
+    const now = Date.now();
+    const session = createProjectSessionToken(SECRET, now);
+    const middleware = createProjectAccessMiddleware({ getSecret: () => SECRET });
+    const req = { headers: { cookie: `${PROJECT_SESSION_COOKIE}=${encodeURIComponent(session)}` } };
+    const res = responseRecorder();
+    let nextCalled = false;
+    middleware.requireProjectAccess(req, res, () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+});
+
+test("rejects expired or tampered project session cookies", () => {
+    const now = Date.now();
+    const session = createProjectSessionToken(SECRET, now - 13 * 60 * 60 * 1000);
+    const middleware = createProjectAccessMiddleware({ getSecret: () => SECRET });
+    const req = { headers: { cookie: `${PROJECT_SESSION_COOKIE}=${encodeURIComponent(session)}` } };
+    const res = responseRecorder();
+    let nextCalled = false;
+    middleware.requireProjectAccess(req, res, () => { nextCalled = true; });
     assert.equal(res.statusCode, 401);
     assert.equal(nextCalled, false);
 });

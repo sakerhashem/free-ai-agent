@@ -1,4 +1,5 @@
 const API_URL = `${import.meta.env?.VITE_API_URL || "http://localhost:5000"}/api`;
+const apiFetch = (url, options = {}) => fetch(url, { credentials: "include", ...options });
 
 async function readResponse(response, fallbackMessage) {
     let data = {};
@@ -16,13 +17,13 @@ async function readResponse(response, fallbackMessage) {
 }
 
 export async function getTasks() {
-    const response = await fetch(`${API_URL}/tasks?limit=100`);
+    const response = await apiFetch(`${API_URL}/tasks?limit=100`);
     const data = await readResponse(response, "Failed to fetch tasks.");
     return data.tasks || [];
 }
 
 export async function getTask(id) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}`);
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}`);
 
     // HTTP 409 is returned by the backend when a completed task has an
     // integrity failure. The response still contains a usable task object
@@ -44,11 +45,11 @@ export async function getTask(id) {
     return data.task;
 }
 
-export async function createTask({ title, description, priority }) {
-    const response = await fetch(`${API_URL}/tasks`, {
+export async function createTask({ title, description, priority, projectId = null }) {
+    const response = await apiFetch(`${API_URL}/tasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, priority })
+        body: JSON.stringify({ title, description, priority, ...(projectId ? { projectId } : {}) })
     });
     const data = await readResponse(response, "Failed to create task.");
     return data.task;
@@ -66,7 +67,7 @@ export async function uploadTaskAttachment(id, file) {
     let binary = "";
     for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
     const contentBase64 = btoa(binary);
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/attachments`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/attachments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: file.name, contentBase64, contentType: file.type || "application/octet-stream" })
@@ -76,7 +77,7 @@ export async function uploadTaskAttachment(id, file) {
 }
 
 export async function planTask(id) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/plan`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/plan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" }
     });
@@ -84,7 +85,7 @@ export async function planTask(id) {
 }
 
 export async function executeTask(id) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/execute`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" }
     });
@@ -92,7 +93,7 @@ export async function executeTask(id) {
 }
 
 export async function retryTask(id) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/retry`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/retry`, {
         method: "POST",
         headers: { "Content-Type": "application/json" }
     });
@@ -101,7 +102,7 @@ export async function retryTask(id) {
 }
 
 export async function updateTask(id, { title, description, priority }) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, description, priority })
@@ -111,7 +112,7 @@ export async function updateTask(id, { title, description, priority }) {
 }
 
 export async function deleteTask(id) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
         method: "DELETE"
     });
     const data = await readResponse(response, "Failed to delete task.");
@@ -119,7 +120,7 @@ export async function deleteTask(id) {
 }
 
 export async function cancelTask(id) {
-    const response = await fetch(`${API_URL}/tasks/${encodeURIComponent(id)}/cancel`, {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/cancel`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" }
     });

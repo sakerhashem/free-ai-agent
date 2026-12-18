@@ -32,7 +32,7 @@ const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
 const { createProject, listProjects, getProject, updateProject, deleteProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
-const { createProjectAccessMiddleware } = require("./middleware/projectAccess");
+const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSION_COOKIE, PROJECT_SESSION_TTL_MS } = require("./middleware/projectAccess");
 const prisma = require("./database/prismaClient");
 
 require("dotenv").config();
@@ -725,6 +725,41 @@ app.post("/api/models/refresh", operationLimiter, async (req, res) => {
 /* =========================================
    PROJECTS AND PERSISTENT CONTEXT API
 ========================================= */
+
+// Exchange the one-time project key for a short-lived HttpOnly browser session.
+app.post("/api/projects/session", operationLimiter, (req, res) => {
+    const configured = process.env.PROJECT_MEMORY_ACCESS_TOKEN;
+    const supplied = typeof req.body?.token === "string" ? req.body.token : "";
+    if (typeof configured !== "string" || configured.trim() !== configured || Buffer.byteLength(configured, "utf8") < 32) {
+        return res.status(503).json({ success: false, code: "PROJECT_ACCESS_NOT_CONFIGURED", message: "Project access is not configured on this server." });
+    }
+    const { timingSafeEqual } = require("node:crypto");
+    const expected = Buffer.from(configured, "utf8");
+    const actual = Buffer.from(supplied, "utf8");
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        return res.status(401).json({ success: false, code: "PROJECT_ACCESS_REQUIRED", message: "The project access token is incorrect." });
+    }
+    res.cookie(PROJECT_SESSION_COOKIE, createProjectSessionToken(configured), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/api",
+        maxAge: PROJECT_SESSION_TTL_MS
+    });
+    return res.json({ success: true, expiresInSeconds: PROJECT_SESSION_TTL_MS / 1000 });
+});
+
+app.get("/api/projects/session", requireProjectAccess, (req, res) => res.json({ success: true, authenticated: true }));
+
+app.delete("/api/projects/session", (req, res) => {
+    res.clearCookie(PROJECT_SESSION_COOKIE, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/api"
+    });
+    return res.json({ success: true });
+});
 
 // Create a reusable project workspace.
 app.post("/api/projects", operationLimiter, requireProjectAccess, async (req, res) => {

@@ -1940,3 +1940,29 @@
 .task-action-execute { background: #15803d; color: #ffffff; }
 .task-action-execute:hover:not(:disabled) { background: #166534; }
 .task-action-note { align-self: center; color: #64748b; font-size: 12px; }
+
+
+/* Persistent project workspaces */
+.projects-page { max-width: 1400px; margin: 0 auto; padding: 40px; }
+.projects-layout { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); align-items: start; gap: 22px; }
+.project-list { display: grid; gap: 8px; margin-bottom: 22px; }
+.project-list-item { display: grid; gap: 6px; width: 100%; padding: 13px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; text-align: left; cursor: pointer; }
+.project-list-item.selected { border-color: #93c5fd; background: #f8fbff; }
+.project-list-item strong { color: #172033; font-size: 14px; }
+.project-list-item span, .project-help, .project-memory-item small { color: #64748b; font-size: 12px; }
+.project-create-form { border-top: 1px solid #e2e8f0; padding-top: 18px; }
+.project-create-form h3, .project-detail-panel > h3 { margin: 0 0 12px; color: #172033; font-size: 16px; }
+.project-heading-actions { display: flex; gap: 4px; }
+.project-delete-button { color: #b91c1c; }
+.project-summary { display: flex; gap: 18px; margin: 18px 0 24px; padding: 13px; border-radius: 8px; background: #f8fafc; color: #475569; font-size: 13px; }
+.project-summary strong { color: #172033; }
+.project-memory-form { margin: 14px 0 20px; }
+.project-memory-list { display: grid; gap: 10px; margin-bottom: 26px; }
+.project-memory-item { display: flex; justify-content: space-between; gap: 12px; padding: 13px; border: 1px solid #e2e8f0; border-radius: 8px; }
+.project-memory-item p { margin: 7px 0; color: #334155; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-memory-type { display: inline-block; padding: 3px 8px; border-radius: 99px; background: #eff6ff; color: #1d4ed8; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.project-linked-tasks { display: grid; gap: 8px; }
+.project-linked-tasks > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #e2e8f0; }
+.project-linked-tasks strong { color: #334155; font-size: 13px; }
+.project-unlock { max-width: 520px; }
+@media (max-width: 760px) { .projects-page { padding: 20px; } .projects-layout { grid-template-columns: 1fr; } .project-linked-tasks > div { align-items: flex-start; flex-direction: column; } }
