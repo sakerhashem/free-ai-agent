@@ -94,10 +94,10 @@ test("repairs malformed JSON with another model and uses a distinct model for th
                 return { provider: "ProviderA", model: "model-a", answer: "not json" };
             }
             if (calls.length === 2) {
-                assert.ok(options.excludedModelConfigurations.includes("providera\\u0000model-a"));
+                assert.ok(options.excludedModelConfigurations.includes("providera\u0000model-a"));
                 return response("supported", [quote], { provider: "ProviderB", model: "model-b" });
             }
-            assert.ok(options.excludedModelConfigurations.includes("providerb\\u0000model-b"));
+            assert.ok(options.excludedModelConfigurations.includes("providerb\u0000model-b"));
             return response("supported", [quote], { provider: "ProviderC", model: "model-c" });
         }
     });
