@@ -999,7 +999,6 @@ function Tasks() {
                             id="task-scheduled-at"
                             type="datetime-local"
                             value={scheduledAt}
-                            min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
                             onChange={event => setScheduledAt(event.target.value)}
                             disabled={!autoRun}
                         />
