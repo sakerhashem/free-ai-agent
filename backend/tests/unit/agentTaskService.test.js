@@ -183,6 +183,69 @@ test("creates tasks with an explicit pending human-approval gate", async () => {
     assert.equal(task.approvalStatus, "pending");
 });
 
+test("creates an opted-in task with a future scheduled start", async () => {
+    let created;
+    const now = new Date("2026-12-18T12:00:00.000Z");
+    const scheduledAt = "2026-12-18T15:30:00.000Z";
+    const db = {
+        agentTask: {
+            create: async ({ data }) => {
+                created = data;
+                return { id: "scheduled-task", ...data, steps: [] };
+            }
+        }
+    };
+    const task = await createAgentTaskService({
+        prismaClient: db,
+        now: () => now
+    }).createAgentTask({
+        description: "Run this research later.",
+        autoRun: true,
+        scheduledAt
+    });
+    assert.equal(created.autoRun, true);
+    assert.equal(created.nextRunAt.toISOString(), scheduledAt);
+    assert.equal(task.nextRunAt.toISOString(), scheduledAt);
+});
+
+test("rejects scheduled tasks unless automatic execution is opted in", async () => {
+    const db = {
+        agentTask: {
+            create: async () => { throw new Error("Task must not be created."); }
+        }
+    };
+    await assert.rejects(
+        createAgentTaskService({
+            prismaClient: db,
+            now: () => new Date("2026-12-18T12:00:00.000Z")
+        }).createAgentTask({
+            description: "Run later.",
+            autoRun: false,
+            scheduledAt: "2026-12-18T15:30:00.000Z"
+        }),
+        /Automatic execution must be enabled/
+    );
+});
+
+test("rejects scheduled start times that are not in the future", async () => {
+    const db = {
+        agentTask: {
+            create: async () => { throw new Error("Task must not be created."); }
+        }
+    };
+    await assert.rejects(
+        createAgentTaskService({
+            prismaClient: db,
+            now: () => new Date("2026-12-18T12:00:00.000Z")
+        }).createAgentTask({
+            description: "Run later.",
+            autoRun: true,
+            scheduledAt: "2026-12-18T11:59:00.000Z"
+        }),
+        /must be in the future/
+    );
+});
+
 test("approves a task waiting for human approval and returns it to planned", async () => {
     const db = makeDb({
         id: "approval-task",
