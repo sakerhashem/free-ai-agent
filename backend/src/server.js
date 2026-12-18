@@ -1161,8 +1161,8 @@ app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, asy
 // Update task (title, description, priority).
 app.patch("/api/tasks/:id", operationLimiter, requireProjectTaskAccess, requireProjectAccessForTaskUpdate, async (req, res) => {
     try {
-        const { title, description, priority, projectId } = req.body || {};
-        const result = await updateAgentTask(req.params.id, { title, description, priority, ...(Object.prototype.hasOwnProperty.call(req.body || {}, "projectId") ? { projectId } : {}) });
+        const { title, description, priority, projectId, autoRun } = req.body || {};
+        const result = await updateAgentTask(req.params.id, { title, description, priority, ...(Object.prototype.hasOwnProperty.call(req.body || {}, "projectId") ? { projectId } : {}), ...(Object.prototype.hasOwnProperty.call(req.body || {}, "autoRun") ? { autoRun } : {}) });
 
         if (result.kind === "not_found") {
             return res.status(404).json({ success: false, message: "Task not found." });
