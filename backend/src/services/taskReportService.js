@@ -529,9 +529,9 @@ function buildRepairMessages(messages, failure, previousOutput, validationMessag
 
 function safeValidationDetail(value) {
     return String(value || "")
-        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[source URL]")
-        .replace(/\\s+/g, " ")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/https?:\/\/[^\s"'<>]+/gi, "[source URL]")
+        .replace(/\s+/g, " ")
         .trim()
         .slice(0, 180) || null;
 }
