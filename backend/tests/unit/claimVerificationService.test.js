@@ -85,6 +85,27 @@ test("supports a claim only when distinct model configurations agree", async () 
     assert.deepEqual(results[0].sourceAssessments, [{ sourceUrl, status: "supported" }]);
 });
 
+test("repairs malformed JSON with another model and uses a distinct model for the challenge pass", async () => {
+    const calls = [];
+    const results = await verifyClaims(claims, sourceMap, {
+        ask: async (_messages, options) => {
+            calls.push(options);
+            if (calls.length === 1) {
+                return { provider: "ProviderA", model: "model-a", answer: "not json" };
+            }
+            if (calls.length === 2) {
+                assert.ok(options.excludedModelConfigurations.includes("providera\\u0000model-a"));
+                return response("supported", [quote], { provider: "ProviderB", model: "model-b" });
+            }
+            assert.ok(options.excludedModelConfigurations.includes("providerb\\u0000model-b"));
+            return response("supported", [quote], { provider: "ProviderC", model: "model-c" });
+        }
+    });
+
+    assert.equal(calls.length, 3);
+    assert.equal(results[0].validationStatus, "supported");
+});
+
 test("keeps complete source texts and claims together in bounded bundles for large tasks", async () => {
     const fullSourceText = "T".repeat(10000);
     const fullSourceMap = new Map([[sourceUrl, {
