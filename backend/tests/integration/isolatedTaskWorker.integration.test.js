@@ -19,7 +19,7 @@ const snapshotTasks = tasks => tasks
 
 test("isolated worker executes only the explicitly configured existing test task", {
     skip: !ENABLED,
-    timeout: 240000
+    timeout: 360000
 }, async () => {
     require("dotenv").config();
     const prisma = require("../../src/database/prismaClient");
@@ -124,7 +124,7 @@ test("isolated worker executes only the explicitly configured existing test task
         assert.equal(worker.getState().taskIdFilter, TEST_TASK_ID);
         worker.start();
 
-        const deadline = Date.now() + 180000;
+        const deadline = Date.now() + 300000;
         let current = initial;
         let observedLeaseOwner = false;
         while (Date.now() < deadline) {
@@ -139,7 +139,18 @@ test("isolated worker executes only the explicitly configured existing test task
             await wait(150);
         }
 
-        assert.equal(current?.status, "completed", `worker should complete the test task; actual status: ${current?.status}`);
+        // The last database snapshot may still show "running" while a provider call
+        // is finishing. Drain the isolated worker, then read the durable task state
+        // again before asserting completion or report integrity.
+        const shutdown = await worker.stop({ timeoutMs: 30000 });
+        worker = null;
+        assert.equal(shutdown.timedOut, false, "isolated worker must drain before final task assertions");
+        current = await prisma.agentTask.findUnique({
+            where: { id: TEST_TASK_ID },
+            include: { steps: { orderBy: { stepNumber: "asc" } } }
+        });
+
+        assert.equal(current?.status, "completed", `worker should complete the test task after draining; actual status: ${current?.status}`);
         assert.equal(observedLeaseOwner, true, "workerId and lease should be persisted while the task is active");
         assert.equal(current.progress, 100);
         assert.ok(current.attempts > 0);
