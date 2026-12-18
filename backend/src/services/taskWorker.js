@@ -3,7 +3,7 @@ const prisma = require("../database/prismaClient");
 const planAgentTask = require("./taskPlanner");
 const executeAgentTask = require("./taskExecutionService");
 const { logger } = require("./logger");
-const { calculateRetryDelay } = require("./retryPolicy");
+const { calculateRetryDelay, classifyExternalError } = require("./retryPolicy");
 
 const DEFAULTS = Object.freeze({
     pollingIntervalMs: 5000,
@@ -202,6 +202,43 @@ function createTaskWorker({
                 ? task.maxAttempts
                 : 3;
             const where = { id: scopedTaskId, status: task.status, workerId: null };
+            const classification = classifyExternalError(error);
+            const errorMessage = String(error?.error || error?.message || task.error || "Task failed.").slice(0, 1000);
+
+            // Permanent failures must not consume the retry budget or create retry loops.
+            if (classification.category === "permanent" || error?.retryable === false) {
+                const update = await prismaClient.agentTask.updateMany({
+                    where,
+                    data: {
+                        status: "failed",
+                        error: errorMessage,
+                        failedAt: now(),
+                        workerId: null,
+                        leaseExpiresAt: null
+                    }
+                });
+                if (update.count === 1 && prismaClient.agentTaskStep?.updateMany) {
+                    await prismaClient.agentTaskStep.updateMany({
+                        where: {
+                            taskId: scopedTaskId,
+                            status: "retrying",
+                            ...(error?.stepId ? { id: error.stepId } : {})
+                        },
+                        data: { status: "failed", error: errorMessage, completedAt: now() }
+                    });
+                }
+                if (update.count === 1) {
+                    taskLog("error", "Permanent task failure; retry skipped", taskId, {
+                        status: "failed",
+                        attempts: task.attempts,
+                        maxAttempts,
+                        service: error?.service || null,
+                        errorCategory: "permanent",
+                        error: errorMessage
+                    });
+                }
+                return;
+            }
 
             if (task.attempts >= maxAttempts) {
                 const lastError = typeof task.error === "string" && task.error.trim()
