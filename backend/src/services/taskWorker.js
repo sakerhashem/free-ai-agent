@@ -5,6 +5,7 @@ const executeAgentTask = require("./taskExecutionService");
 const { logger } = require("./logger");
 const { calculateRetryDelay, classifyExternalError } = require("./retryPolicy");
 const { createWorkerHeartbeatService } = require("./workerHeartbeatService");
+const { createTaskEvent } = require("./taskEventService");
 
 const DEFAULTS = Object.freeze({
     pollingIntervalMs: 5000,
@@ -234,6 +235,7 @@ function createTaskWorker({
                     });
                 }
                 if (update.count === 1) {
+                    await createTaskEvent(scopedTaskId, "task_failed", "Task failed permanently; retry skipped.", { errorCategory: "permanent" }, prismaClient);
                     taskLog("error", "Permanent task failure; retry skipped", taskId, {
                         status: "failed",
                         attempts: task.attempts,
@@ -261,6 +263,7 @@ function createTaskWorker({
                     }
                 });
                 if (update.count === 1) {
+                    await createTaskEvent(scopedTaskId, "task_failed", "Task failed after exhausting its retry limit.", { maxAttempts }, prismaClient);
                     if (prismaClient.agentTaskStep?.updateMany) {
                         await prismaClient.agentTaskStep.updateMany({
                             where: {
@@ -412,6 +415,7 @@ function createTaskWorker({
                         });
                     }
                     if (exhausted.count === 1) {
+                        await createTaskEvent(task.id, "task_failed", "Task failed after exhausting its retry limit.", { maxAttempts }, prismaClient);
                         taskLog("error", "Task attempts exhausted", task.id, {
                             status: "failed",
                             attempts: task.attempts,

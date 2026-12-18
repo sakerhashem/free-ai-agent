@@ -5,7 +5,7 @@ const { createAgentTaskService } = require("../../src/services/agentTaskService"
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
 function makeDb(task, steps = []) {
-    const state = { task: { ...task }, steps: steps.map(step => ({ ...step })), deleted: false };
+    const state = { task: { ...task }, steps: steps.map(step => ({ ...step })), deleted: false, events: [] };
     const client = {
         state,
         agentTask: {
@@ -49,6 +49,13 @@ function makeDb(task, steps = []) {
                 state.deleted = true;
                 state.steps = [];
                 return { ...state.task };
+            }
+        },
+        agentTaskEvent: {
+            create: async ({ data }) => {
+                const event = { id: `event-${state.events.length + 1}`, ...data, createdAt: new Date() };
+                state.events.push(event);
+                return event;
             }
         },
         agentTaskStep: {
@@ -544,4 +551,22 @@ test("retries an execution_failed task when lease is expired", async () => {
     assert.equal(result.task.status, "planned");
     assert.equal(result.task.workerId, null);
     assert.equal(result.task.leaseExpiresAt, null);
+});
+
+test("records an activity event when a task is cancelled", async () => {
+    const db = makeDb(baseTask({ status: "running" }));
+    const service = createAgentTaskService({ prismaClient: db, loggerInstance: silentLogger });
+    const result = await service.cancelAgentTask("task-1");
+    assert.equal(result.kind, "cancelled");
+    assert.equal(db.state.events.length, 1);
+    assert.equal(db.state.events[0].type, "task_cancelled");
+});
+
+test("records an activity event when a failed task is retried", async () => {
+    const db = makeDb(baseTask({ status: "failed" }), [baseStep({ status: "failed" })]);
+    const service = createAgentTaskService({ prismaClient: db, loggerInstance: silentLogger });
+    const result = await service.retryAgentTask("task-1");
+    assert.equal(result.kind, "retried");
+    assert.equal(db.state.events.length, 1);
+    assert.equal(db.state.events[0].type, "task_retried");
 });
