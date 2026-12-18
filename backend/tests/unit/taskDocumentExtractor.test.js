@@ -229,7 +229,7 @@ test("extracts OCR text from supported image formats", async () => {
     for (const [name, buffer] of cases) {
         const result = await extract({ name, contentBase64: encoded(buffer) });
         assert.equal(result.content, "OCR extracted text\nfrom image");
-        assert.match(result.contentType, /^image\\//);
+        assert.match(result.contentType, /^image\//);
     }
     assert.equal(seen.length, cases.length);
 });
