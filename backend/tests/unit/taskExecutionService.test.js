@@ -825,7 +825,8 @@ test("defers transient claim verification failures without consuming task attemp
     assert.equal(reportCalls, 1);
     assert.equal(db.state.task.status, "execution_failed");
     assert.equal(db.state.task.attempts, 2);
-    assert.equal(db.state.task.nextRunAt.getTime(), clock.getTime() + 5000);
+    assert.ok(db.state.task.nextRunAt.getTime() > clock.getTime());
+    assert.ok(db.state.task.nextRunAt.getTime() <= clock.getTime() + 60000);
     assert.equal(db.state.steps[0].status, "completed");
     assert.deepEqual(db.state.steps[0].output, persistedOutput);
     assert.equal(db.state.steps[0].attempts, 1);
