@@ -674,7 +674,7 @@ function createTaskExecutionService({
         });
 
         if (claim.count === 1) {
-            await createTaskEvent(task.id, "step_started", "Task execution started.", { workerId });
+            await createTaskEvent(task.id, "task_started", "Task execution started.", { workerId });
         }
 
         if (claim.count !== 1) {
@@ -896,6 +896,7 @@ function createTaskExecutionService({
                 if (current?.status === "cancelled") return { kind: "cancelled", task: current };
                 return { kind: "in_progress", task: current };
             }
+            await createTaskEvent(taskId, "task_completed", "Task completed successfully.");
             return response("completed", taskId);
         } catch (error) {
             const message = safeErrorMessage(error);
