@@ -108,7 +108,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
         autoRun: createdTask.autoRun,
         requiresApproval: createdTask.requiresApproval,
         projectId: createdTask.projectId || null
-    });
+    }, prismaClient);
     return createdTask;
 }
 
