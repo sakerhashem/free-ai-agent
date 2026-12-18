@@ -94,7 +94,8 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
             ...(projectId ? { projectId } : {})
         },
         include: {
-            steps: true
+            steps: true,
+            project: { select: { id: true, name: true } }
         }
     });
 }
