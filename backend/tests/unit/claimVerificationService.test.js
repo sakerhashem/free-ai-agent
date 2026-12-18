@@ -155,7 +155,7 @@ test("splits an oversized claim into independently verified source bundles", asy
     const results = await verifyClaims(claimWithLargeContext, oversizedSourceMap, {
         ask: async (messages, options) => {
             const isChallenge = /adversarial evidence reviewer/i.test(options.systemInstruction);
-            const manifest = JSON.parse(messages[0].content.replace(/^Verification manifest:\\n/, ""));
+            const manifest = JSON.parse(messages[0].content.replace(/^Verification manifest:\n/, ""));
             calls.push({ manifest, messages, options });
             return responseForBundle(messages, oversizedSourceMap, {
                 provider: isChallenge ? "ProviderB" : "ProviderA",
