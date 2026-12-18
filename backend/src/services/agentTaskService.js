@@ -54,7 +54,7 @@ function sanitizeTaskAttachments(task) {
 }
 
 function createAgentTaskService({ prismaClient = prisma, now = () => new Date(), loggerInstance = logger } = {}) {
-async function createAgentTask({ title, description, priority = 0, projectId = null, autoRun = false } = {}) {
+async function createAgentTask({ title, description, priority = 0, projectId = null, autoRun = false, requiresApproval = false } = {}) {
     if (typeof description !== "string" || !description.trim()) {
         throw new TypeError("Task description is required.");
     }
@@ -78,6 +78,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
         throw new TypeError("Priority must be an integer between 0 and 10.");
     }
     if (typeof autoRun !== "boolean") throw new TypeError("Automatic execution preference must be a boolean.");
+    if (typeof requiresApproval !== "boolean") throw new TypeError("Approval preference must be a boolean.");
 
     if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
         throw new TypeError("Project id must be a non-empty string.");
@@ -93,6 +94,8 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
             description: cleanDescription,
             priority,
             autoRun,
+            requiresApproval,
+            approvalStatus: requiresApproval ? "pending" : "not_required",
             ...(projectId ? { projectId } : {})
         },
         include: {
@@ -260,7 +263,7 @@ async function retryAgentTask(id) {
     });
 }
 
-async function updateAgentTask(id, { title, description, priority, projectId, autoRun } = {}) {
+async function updateAgentTask(id, { title, description, priority, projectId, autoRun, requiresApproval } = {}) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id },
@@ -327,6 +330,15 @@ async function updateAgentTask(id, { title, description, priority, projectId, au
             updateData.autoRun = autoRun;
         }
 
+        if (requiresApproval !== undefined) {
+            if (typeof requiresApproval !== "boolean") throw new TypeError("Approval preference must be a boolean.");
+            if (requiresApproval !== task.requiresApproval) {
+                updateData.requiresApproval = requiresApproval;
+                updateData.approvalStatus = requiresApproval ? "pending" : "not_required";
+                if (task.plan && !descriptionChanged) updateData.status = requiresApproval ? "awaiting_approval" : (task.status === "awaiting_approval" ? "planned" : task.status);
+            }
+        }
+
         if (projectId !== undefined) {
             if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
                 throw new TypeError("Project id must be null or a non-empty string.");
@@ -361,6 +373,29 @@ async function updateAgentTask(id, { title, description, priority, projectId, au
             kind: "updated",
             task: annotateTaskIntegrity(updatedTask, loggerInstance)
         };
+    });
+}
+
+async function approveAgentTask(id) {
+    return prismaClient.$transaction(async transaction => {
+        const task = await transaction.agentTask.findUnique({ where: { id } });
+        if (!task) return { kind: "not_found" };
+        if (!task.requiresApproval) return { kind: "not_required", task: sanitizeTaskAttachments(task) };
+        if (task.approvalStatus === "approved") return { kind: "already_approved", task: sanitizeTaskAttachments(task) };
+        if (task.status !== "awaiting_approval") return { kind: "not_awaiting_approval", task: sanitizeTaskAttachments(task) };
+        const hasActiveLease = task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > now();
+        if (hasActiveLease) return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
+        const updated = await transaction.agentTask.updateMany({
+            where: { id, status: "awaiting_approval", requiresApproval: true, approvalStatus: "pending" },
+            data: { approvalStatus: "approved", status: "planned", nextRunAt: now(), workerId: null, leaseExpiresAt: null }
+        });
+        if (updated.count !== 1) {
+            const latest = await transaction.agentTask.findUnique({ where: { id } });
+            if (!latest) return { kind: "not_found" };
+            if (latest.approvalStatus === "approved") return { kind: "already_approved", task: sanitizeTaskAttachments(latest) };
+            return { kind: "not_awaiting_approval", task: sanitizeTaskAttachments(latest) };
+        }
+        return { kind: "approved", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id } })) };
     });
 }
 
@@ -423,6 +458,7 @@ return {
     cancelAgentTask,
     retryAgentTask,
     updateAgentTask,
+    approveAgentTask,
     deleteAgentTask
 };
 }
