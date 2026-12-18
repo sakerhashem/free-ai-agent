@@ -33,7 +33,7 @@ function createProjectService({ prismaClient = prisma } = {}) {
         return prismaClient.agentProject.findMany({
             orderBy: { updatedAt: "desc" },
             take: safeLimit,
-            include: { _count: { select: { tasks: true, memories: true } } }
+            include: { _count: { select: { tasks: true, memories: true, documents: true } } }
         });
     }
 
@@ -42,6 +42,7 @@ function createProjectService({ prismaClient = prisma } = {}) {
             where: { id },
             include: {
                 memories: { orderBy: { createdAt: "desc" }, take: 100 },
+                documents: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, name: true, contentType: true, size: true, characterCount: true, createdAt: true } },
                 tasks: { orderBy: { createdAt: "desc" }, take: 20, select: { id: true, title: true, status: true, createdAt: true, updatedAt: true } },
                 _count: { select: { tasks: true, memories: true } }
             }
