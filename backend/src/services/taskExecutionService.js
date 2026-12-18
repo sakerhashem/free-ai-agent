@@ -12,6 +12,7 @@ const { logger } = require("./logger");
 const { getStepDependencyError } = require("./taskDependencies");
 const { buildProjectReportContext } = require("./projectReportContext");
 const { buildProjectDocumentContext } = require("./projectDocumentContext");
+const { createTaskEvent } = require("./taskEventService");
 const {
     calculateRetryDelay,
     classifyExternalError,
@@ -420,6 +421,9 @@ function createTaskExecutionService({
             );
             if (!fencedClaim.owned) return { kind: "lease_lost" };
             const claim = fencedClaim.value;
+            if (claim.count === 1) {
+                await createTaskEvent(task.id, "step_started", `Step ${step.stepNumber} started.`, { stepNumber: step.stepNumber, toolName: step.toolName });
+            }
 
             if (claim.count !== 1) {
                 const currentStep = await prismaClient.agentTaskStep.findUnique({ where: { id: step.id } });
@@ -471,6 +475,7 @@ function createTaskExecutionService({
                         null,
                         leaseDurationMs
                     );
+                    await createTaskEvent(task.id, "step_completed", `Step ${step.stepNumber} completed.`, { stepNumber: step.stepNumber, toolName: step.toolName }, transaction);
                     return { count: completed.count, progressCount: progress.count };
                 });
                 if (!persisted.owned) return { kind: "lease_lost" };
@@ -502,6 +507,12 @@ function createTaskExecutionService({
                         message,
                         leaseDurationMs
                     );
+                    await createTaskEvent(task.id, "step_failed", `Step ${step.stepNumber} ${retrying ? "failed and will retry" : "failed"}.`, {
+                        stepNumber: step.stepNumber,
+                        toolName: step.toolName,
+                        retrying,
+                        errorCategory: classification.category
+                    }, transaction);
                     return { count: failed.count, progressCount: progress.count };
                 });
                 if (!persistedFailure.owned) return { kind: "lease_lost" };
@@ -661,6 +672,10 @@ function createTaskExecutionService({
                 error: null
             }
         });
+
+        if (claim.count === 1) {
+            await createTaskEvent(task.id, "step_started", "Task execution started.", { workerId });
+        }
 
         if (claim.count !== 1) {
             task = await readTask(taskId);
