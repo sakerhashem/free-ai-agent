@@ -38,12 +38,14 @@ test("rejects malformed and out-of-range worker configuration without exposing r
 test("reports ready when database and configuration checks pass without enabling the worker", async () => {
     const result = await getWorkerReadiness({
         prismaClient: makePrisma(),
-        env: { ENABLE_EMBEDDED_WORKER: "false" }
+        env: { ENABLE_EMBEDDED_WORKER: "false", TAVILY_API_KEY: "test-key", TASK_REPORT_HMAC_SECRET: "x".repeat(32) }
     });
     assert.equal(result.ready, true);
     assert.equal(result.status, "ready");
     assert.equal(result.activation.embeddedWorkerEnabled, false);
     assert.equal(result.checks.find(check => check.id === "activation").status, "disabled");
+    assert.equal(result.checks.find(check => check.id === "web-research").status, "passed");
+    assert.equal(result.checks.find(check => check.id === "report-signing").status, "passed");
 });
 
 test("reports not ready when the database is unavailable", async () => {
@@ -64,4 +66,25 @@ test("reports not ready for invalid worker configuration", async () => {
     assert.equal(result.ready, false);
     assert.equal(result.configuration.valid, false);
     assert.equal(result.checks.find(check => check.id === "configuration").status, "failed");
+});
+
+
+test("reports not ready when the web research provider is not configured", async () => {
+    const result = await getWorkerReadiness({
+        prismaClient: makePrisma(),
+        env: { TASK_REPORT_HMAC_SECRET: "x".repeat(32) }
+    });
+    assert.equal(result.ready, false);
+    assert.equal(result.checks.find(check => check.id === "web-research").status, "failed");
+});
+
+test("reports not ready when the report signing secret is missing or too short", async () => {
+    const result = await getWorkerReadiness({
+        prismaClient: makePrisma(),
+        env: { TAVILY_API_KEY: "test-key", TASK_REPORT_HMAC_SECRET: "short" }
+    });
+    assert.equal(result.ready, false);
+    assert.equal(result.checks.find(check => check.id === "report-signing").status, "failed");
+    assert.equal(JSON.stringify(result).includes("test-key"), false);
+    assert.equal(JSON.stringify(result).includes("short"), false);
 });
