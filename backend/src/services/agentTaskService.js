@@ -258,11 +258,11 @@ async function retryAgentTask(id) {
     });
 }
 
-async function updateAgentTask(id, { title, description, priority } = {}) {
+async function updateAgentTask(id, { title, description, priority, projectId } = {}) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id },
-            include: { steps: true }
+            include: { steps: true, project: { select: { id: true, name: true } } }
         });
 
         if (!task) {
@@ -320,6 +320,20 @@ async function updateAgentTask(id, { title, description, priority } = {}) {
             leaseExpiresAt: null
         };
 
+        if (projectId !== undefined) {
+            if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
+                throw new TypeError("Project id must be null or a non-empty string.");
+            }
+            if (projectId) {
+                const project = await transaction.agentProject.findUnique({
+                    where: { id: projectId },
+                    select: { id: true }
+                });
+                if (!project) throw new TypeError("Selected project does not exist.");
+            }
+            if (projectId !== task.projectId) updateData.projectId = projectId;
+        }
+
         if (descriptionChanged) {
             updateData.description = cleanDescription;
             updateData.status = "queued";
@@ -333,7 +347,7 @@ async function updateAgentTask(id, { title, description, priority } = {}) {
         const updatedTask = await transaction.agentTask.update({
             where: { id },
             data: updateData,
-            include: { steps: { orderBy: { stepNumber: "asc" } } }
+            include: { steps: { orderBy: { stepNumber: "asc" } }, project: { select: { id: true, name: true } } }
         });
 
         return {

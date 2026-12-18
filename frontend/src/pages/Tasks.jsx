@@ -124,6 +124,7 @@ function Tasks() {
     const [editTitle, setEditTitle] = useState("");
     const [editDescription, setEditDescription] = useState("");
     const [editPriority, setEditPriority] = useState("0");
+    const [editProjectId, setEditProjectId] = useState("");
     const [actionLoading, setActionLoading] = useState(false);
     const [actionError, setActionError] = useState("");
 
@@ -330,7 +331,8 @@ function Tasks() {
             const updated = await updateTask(displayedTask.id, {
                 title: editTitle.trim(),
                 description: editDescription.trim(),
-                priority: Number(editPriority)
+                priority: Number(editPriority),
+                ...(projects.length > 0 ? { projectId: editProjectId || null } : {})
             });
             setSelectedTask(updated);
             setTasks(current => current.map(task => task.id === updated.id ? updated : task));
@@ -338,6 +340,7 @@ function Tasks() {
             setEditTitle("");
             setEditDescription("");
             setEditPriority("0");
+            setEditProjectId("");
             await refreshSelectedTask(updated.id);
         } catch (updateError) {
             setActionError(updateError.message);
@@ -384,6 +387,7 @@ function Tasks() {
         setEditTitle(task.title);
         setEditDescription(task.description);
         setEditPriority(String(task.priority ?? 0));
+        setEditProjectId(task.project?.id || task.projectId || "");
         setEditOpen(true);
     }
 
@@ -868,6 +872,14 @@ function Tasks() {
                             onChange={event => setEditDescription(event.target.value)}
                             placeholder="Beschrijf de taak en het gewenste resultaat."
                         />
+
+                        {projects.length > 0 && <>
+                            <label htmlFor="edit-project">Projectwerkruimte</label>
+                            <select id="edit-project" value={editProjectId} onChange={event => setEditProjectId(event.target.value)}>
+                                <option value="">Geen project</option>
+                                {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+                            </select>
+                        </>}
 
                         <label htmlFor="edit-priority">Prioriteit (0-10)</label>
                         <select id="edit-priority" value={editPriority} onChange={event => setEditPriority(event.target.value)}>

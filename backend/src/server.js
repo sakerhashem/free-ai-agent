@@ -63,7 +63,8 @@ const {
     requireProjectAccess,
     requireProjectTaskAccess,
     requireProjectTasksAccess,
-    requireProjectAccessForTaskCreation
+    requireProjectAccessForTaskCreation,
+    requireProjectAccessForTaskUpdate
 } = createProjectAccessMiddleware({
     getTask: getAgentTask,
     hasProjectTasks: async () => Boolean(await prisma.agentTask.findFirst({
@@ -1105,10 +1106,10 @@ app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, asy
 });
 
 // Update task (title, description, priority).
-app.patch("/api/tasks/:id", operationLimiter, requireProjectTaskAccess, async (req, res) => {
+app.patch("/api/tasks/:id", operationLimiter, requireProjectTaskAccess, requireProjectAccessForTaskUpdate, async (req, res) => {
     try {
-        const { title, description, priority } = req.body || {};
-        const result = await updateAgentTask(req.params.id, { title, description, priority });
+        const { title, description, priority, projectId } = req.body || {};
+        const result = await updateAgentTask(req.params.id, { title, description, priority, ...(Object.prototype.hasOwnProperty.call(req.body || {}, "projectId") ? { projectId } : {}) });
 
         if (result.kind === "not_found") {
             return res.status(404).json({ success: false, message: "Task not found." });
