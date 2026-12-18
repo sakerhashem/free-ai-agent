@@ -274,13 +274,13 @@ function createTaskPlanner({
                 if (finalized.count !== 1) {
                     throw new Error("Task planning lease was lost before the plan could be saved.");
                 }
-                await createTaskEvent(currentTask.id, "task_planned", `Task plan created with ${steps.length} steps.`, { stepCount: steps.length }, transaction);
 
                 return transaction.agentTask.findUnique({
                     where: { id: currentTask.id },
                     include: { steps: { orderBy: { stepNumber: "asc" } } }
                 });
             });
+            await createTaskEvent(currentTask.id, "task_planned", `Task plan created with ${steps.length} steps.`, { stepCount: steps.length }, prisma);
 
             loggerInstance.info("Agent task planned", {
                 taskId: currentTask.id,
