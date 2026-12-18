@@ -770,13 +770,13 @@ function Tasks() {
                             placeholder="Describe what you want the agent to do and what a useful result should contain. It can be research, planning, analysis, or another supported task."
                         />
 
-                        <label htmlFor="task-files">Documents (optional)</label>
+                        <label htmlFor="task-files">Documents and images (optional)</label>
                         <input id="task-files" name="files" type="file" multiple
-                            accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,text/plain,text/markdown,text/csv,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp,text/plain,text/markdown,text/csv,application/json,application/pdf,image/jpeg,image/png,image/webp,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                             onChange={event => {
                                 const files = Array.from(event.target.files || []);
-                                if (files.some(file => !/\.(txt|md|csv|json|pdf|docx|xlsx)$/i.test(file.name))) {
-                                    setFormError("Supported: TXT, MD, CSV, JSON, PDF, DOCX and XLSX.");
+                                if (files.some(file => !/\.(txt|md|csv|json|pdf|docx|xlsx|jpe?g|png|webp)$/i.test(file.name))) {
+                                    setFormError("Supported: TXT, MD, CSV, JSON, PDF, DOCX, XLSX, JPG, PNG and WebP.");
                                     setSelectedFiles([]);
                                     event.target.value = "";
                                     return;
@@ -804,7 +804,7 @@ function Tasks() {
                                 setSelectedFiles(files);
                             }}
                         />
-                        <p className="task-form-note">Supported: TXT, Markdown, CSV, JSON, PDF, Word (DOCX) and Excel (XLSX). Maximum 5 files, 500 KB per file; extracted text is limited to 20,000 characters per file.</p>
+                        <p className="task-form-note">Supported: TXT, Markdown, CSV, JSON, PDF, Word (DOCX), Excel (XLSX), JPG, PNG and WebP. Images are processed with OCR (English and Dutch). Maximum 5 files, 500 KB per file; extracted text is limited to 20,000 characters per file.</p>
                         {selectedFiles.length > 0 && <ul className="task-attachment-preview">
                             {selectedFiles.map(file => <li key={file.name}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}
                         </ul>}
