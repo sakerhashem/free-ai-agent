@@ -133,13 +133,14 @@ GROQ_API_KEY=
 OPENROUTER_API_KEY=
 NVIDIA_API_KEY=
 TASK_REPORT_HMAC_SECRET=
+PROJECT_MEMORY_ACCESS_TOKEN=
 ```
 
 Replace the database credentials with your local PostgreSQL credentials.
 
 Add the API keys for the providers you want to use.
 
-Set `TASK_REPORT_HMAC_SECRET` to a cryptographically random value of at least 32 bytes. Keep it in the backend environment or deployment secret manager; never commit or expose it. Use the same stable value across backend instances: rotating it invalidates existing v2 reports. New v2 reports bind the task ID into the signed payload. Historical v1 reports and pre-binding v2 reports remain readable for compatibility but are marked unverified because they cannot be proven to belong to a specific task; retries regenerate them before finalizing. The backend refuses to generate or trust v2 research reports when this secret is missing or invalid.
+Set `TASK_REPORT_HMAC_SECRET` to a cryptographically random value of at least 32 bytes. Set `PROJECT_MEMORY_ACCESS_TOKEN` to a separate cryptographically random value of at least 32 bytes before using project workspaces. Keep both values server-side and never commit or expose them. Keep it in the backend environment or deployment secret manager; never commit or expose it. Use the same stable value across backend instances: rotating it invalidates existing v2 reports. New v2 reports bind the task ID into the signed payload. Historical v1 reports and pre-binding v2 reports remain readable for compatibility but are marked unverified because they cannot be proven to belong to a specific task; retries regenerate them before finalizing. The backend refuses to generate or trust v2 research reports when this secret is missing or invalid.
 
 **Important:** Never commit your `.env` file or expose your API keys publicly.
 
@@ -217,13 +218,13 @@ The backend exposes the following main API endpoints:
 | POST | `/api/agent/ask` | Send a conversation to the AI Agent |
 | GET | `/api/benchmarks/history` | Retrieve benchmark history |
 | GET | `/api/benchmarks/trends` | Retrieve benchmark performance trends |
-| POST | `/api/tasks` | Create an AgentTask |
+| POST | `/api/projects` | Create a project workspace (Bearer token required) |\n| GET | `/api/projects` | List project workspaces (Bearer token required) |\n| GET | `/api/projects/:id` | Retrieve project context and memories (Bearer token required) |\n| PATCH | `/api/projects/:id` | Update a project workspace (Bearer token required) |\n| DELETE | `/api/projects/:id` | Delete a project and its memories; linked tasks are detached (Bearer token required) |\n| POST | `/api/projects/:id/memories` | Add a typed project memory (Bearer token required) |\n| DELETE | `/api/projects/:id/memories/:memoryId` | Delete a project memory (Bearer token required) |\n| POST | `/api/tasks` | Create an AgentTask; project association requires the project token |
 | POST | `/api/tasks/:id/plan` | Generate and persist a validated task plan |
 | POST | `/api/tasks/:id/execute` | Execute a persisted plan through the safe tool allowlist |
 | GET | `/api/tasks/:id` | Retrieve a task and its steps |
 | PATCH | `/api/tasks/:id/cancel` | Cancel a task |
 
-Task execution is manually triggered and runs steps sequentially. The allowlist contains read-only Tavily web search (`web_search`) and local text analysis (`analyze_text`); unsupported tools and unapproved steps are blocked. No background task worker is started by this endpoint.
+Project APIs require `Authorization: Bearer <PROJECT_MEMORY_ACCESS_TOKEN>`. Project-linked task listing, detail, planning, execution, retry, and mutation endpoints also require this token. If the server token is unset or shorter than 32 bytes, project APIs remain disabled. Saved memories are explicitly user-managed, bounded, and supplied to AI planning/analysis as untrusted reference data. The current PR adds the backend foundation; the project-management frontend is a subsequent phase.\n\nTask execution is manually triggered and runs steps sequentially. The allowlist contains read-only Tavily web search (`web_search`) and local text analysis (`analyze_text`); unsupported tools and unapproved steps are blocked. No background task worker is started by this endpoint.
 
 Configure `TAVILY_API_KEY` in `backend/.env` (and in the deployed service environment) to enable `web_search`. Tavily currently offers a free Researcher plan with 1,000 API credits per month and no credit card requirement. If the key is missing, web search fails with a configuration error; the agent does not fall back to Wikipedia. Exhausting the free credits stops requests until the monthly reset unless an operator explicitly upgrades the Tavily account. Search results are read-only and include source URLs, domains, snippets, and publication dates when supplied by the provider.
 

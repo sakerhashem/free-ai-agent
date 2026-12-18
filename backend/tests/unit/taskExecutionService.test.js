@@ -910,3 +910,20 @@ test("includes attached document text as untrusted context for analysis steps", 
     assert.match(input, /offline progress tracking/);
     assert.match(input, /untrusted reference data/);
 });
+
+test("includes saved project memories as untrusted context in analysis steps", () => {
+    const text = buildAnalysisText({
+        title: "Research workspace task",
+        description: "Compare available options.",
+        project: {
+            memories: [
+                { type: "preference", content: "Prefer official sources." },
+                { type: "decision", content: "Focus on Belgium." }
+            ]
+        }
+    }, { description: "Organize the findings." });
+    assert.match(text, /Saved project context/);
+    assert.match(text, /Prefer official sources/);
+    assert.match(text, /Focus on Belgium/);
+    assert.match(text, /untrusted reference data/);
+});

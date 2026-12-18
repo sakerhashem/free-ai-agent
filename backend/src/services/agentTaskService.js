@@ -54,7 +54,7 @@ function sanitizeTaskAttachments(task) {
 }
 
 function createAgentTaskService({ prismaClient = prisma, now = () => new Date(), loggerInstance = logger } = {}) {
-async function createAgentTask({ title, description, priority = 0 } = {}) {
+async function createAgentTask({ title, description, priority = 0, projectId = null } = {}) {
     if (typeof description !== "string" || !description.trim()) {
         throw new TypeError("Task description is required.");
     }
@@ -78,14 +78,24 @@ async function createAgentTask({ title, description, priority = 0 } = {}) {
         throw new TypeError("Priority must be an integer between 0 and 10.");
     }
 
+    if (projectId !== null && (typeof projectId !== "string" || !projectId.trim())) {
+        throw new TypeError("Project id must be a non-empty string.");
+    }
+    if (projectId) {
+        const project = await prismaClient.agentProject.findUnique({ where: { id: projectId }, select: { id: true } });
+        if (!project) throw new TypeError("Selected project does not exist.");
+    }
+
     return prismaClient.agentTask.create({
         data: {
             title: cleanTitle,
             description: cleanDescription,
-            priority
+            priority,
+            ...(projectId ? { projectId } : {})
         },
         include: {
-            steps: true
+            steps: true,
+            project: { select: { id: true, name: true } }
         }
     });
 }
@@ -100,7 +110,7 @@ async function getAgentTasks({ limit = 20, status } = {}) {
             { createdAt: "desc" }
         ],
         take: safeLimit,
-        include: { steps: { orderBy: { stepNumber: "asc" } } }
+        include: { steps: { orderBy: { stepNumber: "asc" } }, project: { select: { id: true, name: true } } }
     });
     return tasks.map(task => sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance)));
 }
@@ -113,7 +123,8 @@ async function getAgentTask(id) {
                 orderBy: {
                     stepNumber: "asc"
                 }
-            }
+            },
+            project: { select: { id: true, name: true } }
         }
     });
     return sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance));
