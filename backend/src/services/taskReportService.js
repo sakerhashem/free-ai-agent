@@ -35,7 +35,7 @@ const REPAIR_SYSTEM_INSTRUCTION = `${REPORT_SYSTEM_INSTRUCTION}\nYour previous r
 const REPAIR_DETAILS = Object.freeze({
     invalid_json: "Return syntactically valid JSON only, without surrounding prose or markdown.",
     truncated_output: "Return a complete report within the output limit; do not omit required sections or claim evidence.",
-    missing_required_fields: "Include a meaningful summary and all required string-array sections with the correct types.",
+    missing_required_fields: "Return summary as a non-empty string. Return findings, comparisons, conclusions, and missingInformation as JSON arrays containing only non-empty strings. Empty sections must be []. Do not use objects, nested arrays, null, numbers, or markdown for these fields.",
     invalid_claim_evidence: "Provide exactly one correctly indexed claim-evidence entry for every finding, comparison, and conclusion. Omit claimId; the backend assigns it.",
     unsupported_source_url: "Use only exact source URLs present in retrieved, relevant evidence and the stored web-search results.",
     insufficient_report_substance: "Include at least one substantive finding or comparison, while marking unsupported topics as information gaps.",
@@ -486,6 +486,25 @@ function buildRepairMessages(messages, failure, previousOutput, validationMessag
         safeFailureCode: failure.safeFailureCode,
         correction,
         validationDetail,
+        requiredSchema: {
+            summary: "non-empty string",
+            findings: ["string"],
+            comparisons: ["string"],
+            conclusions: ["string"],
+            missingInformation: ["string"],
+            claimEvidence: [{
+                claimText: "string exactly matching one report item",
+                reportSection: "findings | comparisons | conclusions",
+                reportIndex: "zero-based integer",
+                sourceUrls: ["exact retrieved source URL"]
+            }]
+        },
+        schemaRules: [
+            "All five narrative fields are required.",
+            "Every narrative section must be a flat JSON array of non-empty strings; use [] when empty.",
+            "Never return an object, nested array, null, number, or markdown in a narrative section.",
+            "Return one complete JSON object, not a patch or partial response."
+        ],
         rejectedOutput
     });
     const repairMessages = [

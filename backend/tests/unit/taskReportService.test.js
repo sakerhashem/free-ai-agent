@@ -493,6 +493,10 @@ test("repairs invalid JSON exactly once with the same stored evidence and schema
         calls[1].options.systemInstruction,
         /Your previous report could not be accepted/i
     );
+    const repairContext = calls[1].messages.at(-1).content;
+    assert.ok(repairContext.includes('"findings":["string"]'));
+    assert.ok(repairContext.includes("flat JSON array of non-empty strings"));
+    assert.ok(repairContext.includes("use [] when empty"));
     assert.match(
         calls[1].messages.at(-1).content,
         /Server validation feedback and untrusted rejected output/
