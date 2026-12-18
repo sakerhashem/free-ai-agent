@@ -404,6 +404,7 @@ async function requireAgentTaskStepApproval(taskId, stepNumber) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
+        if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
         const editableStatuses = ["planned", "awaiting_approval", "execution_failed"];
         if (!editableStatuses.includes(task.status)) return { kind: "not_editable", task: sanitizeTaskAttachments(task) };
         // Touch the task row conditionally inside this transaction. This serializes
@@ -431,6 +432,7 @@ async function approveAgentTaskStep(taskId, stepNumber) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
+        if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
         const editableStatuses = ["planned", "awaiting_approval", "execution_failed"];
         if (!editableStatuses.includes(task.status)) return { kind: "step_not_awaiting_approval", task: sanitizeTaskAttachments(task) };
         // Serialize the approval transition against worker task-lease acquisition.
