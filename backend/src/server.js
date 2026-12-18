@@ -27,7 +27,7 @@ const getBenchmarkRanking = require("./services/benchmarkRanking");
 const runBenchmarks = require("./services/benchmarkRunner");
 const { logger } = require("./services/logger");
 const { createSecurityMiddleware } = require("./middleware/security");
-const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, approveAgentTask, deleteAgentTask, annotateTaskIntegrity } = require("./services/agentTaskService");
+const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, approveAgentTask, requireAgentTaskStepApproval, approveAgentTaskStep, deleteAgentTask, annotateTaskIntegrity } = require("./services/agentTaskService");
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
@@ -1207,6 +1207,58 @@ app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, asy
     } catch (error) {
         logger.error("Failed to retry agent task", { taskId: req.params.id, error });
         res.status(500).json({ success: false, message: "Failed to retry task." });
+    }
+});
+
+// Set a human-approval gate on an individual plan step.
+app.post("/api/tasks/:id/steps/:stepNumber/require-approval", operationLimiter, requireProjectTaskAccess, async (req, res) => {
+    try {
+        const result = await requireAgentTaskStepApproval(req.params.id, Number(req.params.stepNumber));
+        const statusCode = result.kind === "not_found" || result.kind === "step_not_found" ? 404
+            : ["in_progress", "not_editable", "step_not_editable"].includes(result.kind) ? 409 : 200;
+        return res.status(statusCode).json({
+            success: ["required", "already_required"].includes(result.kind),
+            message: {
+                required: "This step now requires your approval before it can run.",
+                already_required: "This step already requires approval.",
+                not_found: "Task not found.",
+                step_not_found: "Plan step not found.",
+                in_progress: "The task is currently running and cannot be changed.",
+                not_editable: "This task is not in an editable planning state.",
+                step_not_editable: "This step can no longer be changed."
+            }[result.kind] || "Step approval requirement could not be applied.",
+            task: result.task || null
+        });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to require step approval", { taskId: req.params.id, errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to require step approval." });
+    }
+});
+
+// Approve one plan step; execution remains subject to task-level approval and auto-run settings.
+app.post("/api/tasks/:id/steps/:stepNumber/approve", operationLimiter, requireProjectTaskAccess, async (req, res) => {
+    try {
+        const result = await approveAgentTaskStep(req.params.id, Number(req.params.stepNumber));
+        const statusCode = result.kind === "not_found" || result.kind === "step_not_found" ? 404
+            : ["in_progress", "step_not_awaiting_approval"].includes(result.kind) ? 409 : 200;
+        return res.status(statusCode).json({
+            success: ["approved", "already_approved"].includes(result.kind),
+            message: {
+                approved: "Step approved. The task may continue when all required approvals are complete.",
+                already_approved: "Step was already approved.",
+                not_found: "Task not found.",
+                step_not_found: "Plan step not found.",
+                not_required: "This step does not require approval.",
+                in_progress: "The task is currently running and cannot be changed.",
+                step_not_awaiting_approval: "This step is not waiting for approval."
+            }[result.kind] || "Step approval could not be applied.",
+            task: result.task || null
+        });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to approve task step", { taskId: req.params.id, errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to approve step." });
     }
 });
 
