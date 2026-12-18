@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
+import { getProjects } from "../services/projectService";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
@@ -110,6 +111,8 @@ function Tasks() {
     const [description, setDescription] = useState("");
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [priority, setPriority] = useState("0");
+    const [projects, setProjects] = useState([]);
+    const [projectId, setProjectId] = useState("");
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -161,6 +164,8 @@ function Tasks() {
             setError(fetchError.message);
         }
     }, [selectedId]);
+
+    useEffect(() => { getProjects().then(setProjects).catch(() => setProjects([])); }, []);
 
     useEffect(() => {
         let active = true;
@@ -235,7 +240,8 @@ function Tasks() {
             const task = await createTask({
                 title: title.trim(),
                 description: description.trim(),
-                priority: Number(priority)
+                priority: Number(priority),
+                projectId: projectId || null
             });
             setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
             setSelectedId(task.id);
@@ -253,6 +259,7 @@ function Tasks() {
             setTitle("");
             setDescription("");
             setPriority("0");
+            setProjectId("");
             setSelectedFiles([]);
         } catch (createError) {
             setFormError(createError.message);
@@ -808,6 +815,14 @@ function Tasks() {
                         {selectedFiles.length > 0 && <ul className="task-attachment-preview">
                             {selectedFiles.map(file => <li key={file.name}>{file.name} · {Math.ceil(file.size / 1024)} KB</li>)}
                         </ul>}
+
+                        {projects.length > 0 && <>
+                            <label htmlFor="task-project">Project workspace (optional)</label>
+                            <select id="task-project" value={projectId} onChange={event => setProjectId(event.target.value)}>
+                                <option value="">No project</option>
+                                {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+                            </select>
+                        </>}
 
                         <label htmlFor="task-priority">Priority</label>
                         <select id="task-priority" name="priority" value={priority} onChange={event => setPriority(event.target.value)}>
