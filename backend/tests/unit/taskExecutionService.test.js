@@ -91,6 +91,7 @@ function fakePrisma({ steps = [makeStep(1)], task = {}, failStepUpdate } = {}) {
             id: "task-1",
             title: "Research renewables",
             description: "Research renewable energy adoption in Belgium.",
+            autoRun: true,
             status: "planned",
             progress: 0,
             plan: { steps },
