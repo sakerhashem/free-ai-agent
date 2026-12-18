@@ -168,3 +168,33 @@ test("hides attachment contents from task detail and list responses", async () =
     assert.deepEqual(list[0].attachments, detail.attachments);
     assert.equal(JSON.stringify(detail).includes("Private document contents"), false);
 });
+
+test("associates a new task with an existing project", async () => {
+    let created;
+    const db = {
+        agentProject: { findUnique: async ({ where }) => where.id === "project-1" ? { id: "project-1" } : null },
+        agentTask: { create: async ({ data, include }) => { created = { data, include }; return { id: "task-1", ...data, steps: [] }; } }
+    };
+    const task = await createAgentTaskService({ prismaClient: db }).createAgentTask({
+        title: "Continue research",
+        description: "Use the existing project context.",
+        projectId: "project-1"
+    });
+    assert.equal(task.projectId, "project-1");
+    assert.equal(created.data.projectId, "project-1");
+    assert.equal(created.include.project.select.name, true);
+});
+
+test("rejects a task linked to a missing project", async () => {
+    const db = {
+        agentProject: { findUnique: async () => null },
+        agentTask: { create: async () => { throw new Error("must not create"); } }
+    };
+    await assert.rejects(
+        createAgentTaskService({ prismaClient: db }).createAgentTask({
+            description: "Task description",
+            projectId: "missing"
+        }),
+        /Selected project does not exist/
+    );
+});
