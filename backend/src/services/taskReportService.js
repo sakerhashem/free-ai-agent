@@ -1013,7 +1013,7 @@ function validateReportSources(report, stepResults, sourceEvidence = []) {
 
         if (!normalizedUrl || !allowedUrls.has(normalizedUrl) || !sourceMap.has(normalizedUrl)) {
             throw new Error(
-                "Final report contains a source URL that is not present in the stored research step evidence."
+                "Final report contains a source URL that is not present in the stored web search evidence."
             );
         }
     }
