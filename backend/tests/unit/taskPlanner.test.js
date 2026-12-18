@@ -134,6 +134,30 @@ test("includes attached document text as untrusted reference context for plannin
     assert.equal(result.kind, "planned");
 });
 
+test("parses JSON wrapped in markdown fences or brief model commentary", () => {
+    const payload = JSON.stringify({ steps: [{ stepNumber: 1, title: "Gather sources", description: "Find reliable sources.", toolName: "web_search" }] });
+    const steps = parsePlanResponse("Here is the requested plan:\n```json\n" + payload + "\n```");
+    assert.equal(steps.length, 1);
+    assert.equal(steps[0].toolName, "web_search");
+});
+
+test("retries once when a model returns malformed planner JSON", async () => {
+    const prismaClient = createFakePrisma();
+    const calls = [];
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async (_task, options) => {
+            calls.push(options);
+            return calls.length === 1 ? 'I will create a plan: {"steps": [broken}' : validResponse;
+        },
+        loggerInstance: silentLogger
+    });
+    const result = await planner.planTask(taskFixture());
+    assert.equal(result.kind, "planned");
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].correction, /valid JSON/i);
+    assert.equal(prismaClient.steps.length, 2);
+});
 test("validates and saves a plan before marking the task planned", async () => {
     const prismaClient = createFakePrisma();
     const planner = createTaskPlanner({
