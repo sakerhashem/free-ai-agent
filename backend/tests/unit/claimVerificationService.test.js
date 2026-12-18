@@ -221,7 +221,11 @@ test("retries malformed JSON once and fails permanently when the repaired respon
         verifyClaims(claims, sourceMap, {
             ask: async () => { calls += 1; return { answer: "not json" }; }
         }),
-        error => error.errorCategory === "permanent" && error.service === "claim_verification"
+        error => error.errorCategory === "permanent" &&
+            error.service === "claim_verification" &&
+            error.validationStage === "claim_verification_response" &&
+            /not valid JSON/.test(error.message) &&
+            /not valid JSON/.test(error.validationDetail)
     );
     assert.equal(calls, 2);
 });

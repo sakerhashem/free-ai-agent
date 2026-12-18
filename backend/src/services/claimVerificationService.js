@@ -373,12 +373,25 @@ async function runPass({
                 results: parsePassResponse(responseText(response), claims, sourceMap),
                 modelConfiguration: modelConfiguration(response)
             };
-        } catch (error) {
-            if (error.errorCategory || error.service) throw error;
-            const invalid = new Error("Claim verification remained invalid after one repair attempt.");
+        } catch (repairError) {
+            if (repairError.errorCategory || repairError.service) throw repairError;
+            const safeDetail = error => String(error?.message || "unknown validation error")
+                .replace(/[\u0000-\u001f\u007f]/g, " ")
+                .replace(/https?:\/\/[^\s"'<>]+/gi, "[source URL]")
+                .replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 180);
+            const firstDetail = safeDetail(firstError);
+            const repairDetail = safeDetail(repairError);
+            const invalid = new Error(
+                `Claim verification remained invalid after one repair attempt (first: ${firstDetail}; repair: ${repairDetail}).`
+            );
             invalid.errorCategory = "permanent";
             invalid.service = "claim_verification";
-            invalid.cause = firstError;
+            invalid.validationStage = "claim_verification_response";
+            invalid.validationDetail = repairDetail;
+            invalid.cause = repairError;
+            invalid.firstValidationError = firstError;
             throw invalid;
         }
     }
