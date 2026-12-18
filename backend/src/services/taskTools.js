@@ -138,6 +138,38 @@ function validateSearchInput(input) {
     return { query, limit };
 }
 
+function validateExtractInput(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+        throw new TypeError("web_extract input must be an object.");
+    }
+    if (Object.keys(input).some(key => key !== "url")) {
+        throw new TypeError("web_extract input contains unsupported fields.");
+    }
+    if (typeof input.url !== "string" || !input.url.trim() || input.url.length > MAX_URL_LENGTH) {
+        throw new TypeError("web_extract requires a URL of at most 900 characters.");
+    }
+    let url;
+    try {
+        url = new URL(input.url.trim());
+    } catch {
+        throw new TypeError("web_extract requires a valid public HTTPS URL.");
+    }
+    const net = require("node:net");
+    if (
+        url.protocol !== "https:" ||
+        !url.hostname ||
+        net.isIP(url.hostname) ||
+        url.username ||
+        url.password ||
+        (url.port && url.port !== "443") ||
+        !isPublicSearchHostname(url.hostname)
+    ) {
+        throw new TypeError("web_extract only supports public HTTPS website URLs.");
+    }
+    url.hash = "";
+    return { url: url.toString() };
+}
+
 function validateAnalysisInput(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         throw new TypeError("analyze_text input must be an object.");
@@ -518,6 +550,72 @@ function createWebSearch({
 
 const webSearch = createWebSearch();
 
+function createWebExtract({
+    httpPost = axios.post,
+    requestGate = tavilyRequestGate,
+    apiKey
+} = {}) {
+    return async function webExtract(input) {
+        const { url } = validateExtractInput(input);
+        const configuredApiKey = apiKey === undefined ? process.env.TAVILY_API_KEY : apiKey;
+        if (typeof configuredApiKey !== "string" || !configuredApiKey.trim()) {
+            const error = new Error("web_extract requires TAVILY_API_KEY. Configure a Tavily Search API key to enable page extraction.");
+            error.name = "ConfigurationError";
+            error.errorCategory = "permanent";
+            error.service = "Tavily Extract";
+            throw error;
+        }
+
+        let response;
+        try {
+            response = await requestGate.run(() => httpPost("https://api.tavily.com/extract", {
+                urls: [url],
+                extract_depth: "basic",
+                format: "text"
+            }, {
+                headers: {
+                    Authorization: `Bearer ${configuredApiKey.trim()}`,
+                    "Content-Type": "application/json"
+                },
+                timeout: 15000,
+                maxContentLength: 1024 * 1024,
+                maxBodyLength: 16 * 1024
+            }));
+        } catch (error) {
+            throw toExternalServiceError(error, "Tavily Extract");
+        }
+
+        if (!response?.data || typeof response.data !== "object" || !Array.isArray(response.data.results)) {
+            const error = new TypeError("Tavily Extract returned an invalid response.");
+            error.service = "Tavily Extract";
+            throw error;
+        }
+
+        const result = response.data.results.find(item =>
+            item && typeof item === "object" && typeof item.raw_content === "string"
+        );
+        const content = result
+            ? normalizeText(result.raw_content, 10000)
+            : "";
+        if (!content) {
+            const error = new Error("The requested page did not return extractable text.");
+            error.name = "NoExtractableContentError";
+            error.errorCategory = "permanent";
+            error.service = "Tavily Extract";
+            throw error;
+        }
+
+        return {
+            source: "Tavily Extract",
+            url,
+            title: typeof result.title === "string" ? normalizeText(result.title, MAX_TITLE_LENGTH) : "",
+            content
+        };
+    };
+}
+
+const webExtract = createWebExtract();
+
 function analyzeText(input) {
     const { text } = validateAnalysisInput(input);
     const words = text.match(/[\p{L}\p{N}]+/gu) || [];
@@ -541,6 +639,7 @@ function analyzeText(input) {
 
 const SAFE_TOOLS = Object.freeze({
     web_search: Object.freeze({ validateInput: validateSearchInput, execute: webSearch }),
+    web_extract: Object.freeze({ validateInput: validateExtractInput, execute: webExtract }),
     analyze_text: Object.freeze({ validateInput: validateAnalysisInput, execute: analyzeText })
 });
 
@@ -550,7 +649,10 @@ module.exports = {
     normalizeSearchQuery,
     MAX_SEARCH_QUERY_LENGTH,
     validateAnalysisInput,
+    validateExtractInput,
     webSearch,
+    webExtract,
+    createWebExtract,
     createWebSearch,
     normalizeTavilyResult,
     analyzeText,

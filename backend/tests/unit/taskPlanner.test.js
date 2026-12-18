@@ -335,7 +335,7 @@ test("planner prompt derives the exact execution allowlist and requires a tool f
     }
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /Every returned step must have a valid toolName/);
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /concrete, focused search query/);
-    assert.match(PLANNER_SYSTEM_INSTRUCTION, /stored search results from earlier steps will be supplied automatically/);
+    assert.match(PLANNER_SYSTEM_INSTRUCTION, /prior search results and extracted page text will be supplied automatically/);
     assert.match(PLANNER_SYSTEM_INSTRUCTION, /return \{\"steps\":\[\]\}/);
 });
 
@@ -447,4 +447,20 @@ test("loads saved project memories into planning context without treating them a
     });
     const result = await planner.planTask(taskFixture());
     assert.equal(result.kind, "planned");
+});
+
+
+test("accepts only a single public HTTPS URL for web_extract planner steps", () => {
+    const plan = parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Read official report", description: " https://example.org/report#summary ", toolName: "web_extract" },
+        { stepNumber: 2, title: "Compare evidence", description: "Compare the extracted findings.", toolName: "analyze_text" }
+    ] }));
+    assert.equal(plan[0].toolName, "web_extract");
+    assert.equal(plan[0].description, "https://example.org/report");
+    assert.throws(() => parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Read private page", description: "http://127.0.0.1/admin", toolName: "web_extract" }
+    ] })), /invalid web_extract URL/);
+    assert.throws(() => parsePlanResponse(JSON.stringify({ steps: [
+        { stepNumber: 1, title: "Read page", description: "Read the whole page and summarize it.", toolName: "web_extract" }
+    ] })), /invalid web_extract URL/);
 });

@@ -647,6 +647,42 @@ test("passes results from multiple web searches into a following analyze_text st
     assert.match(analysisInput, /research\.example\.org/);
 });
 
+test("passes extracted public webpage text into a following analyze_text step", async () => {
+    const db = fakePrisma({ steps: [
+        makeStep(1, { toolName: "web_extract", description: "https://research.example.org/report" }),
+        makeStep(2, { toolName: "analyze_text", description: "Summarize the extracted report." })
+    ] });
+    let requestedUrl;
+    let analysisInput = "";
+    const result = await makeService(db, {
+        web_extract: {
+            validateInput: SAFE_TOOLS.web_extract.validateInput,
+            execute: async input => {
+                requestedUrl = input.url;
+                return {
+                    source: "Tavily Extract",
+                    url: input.url,
+                    title: "Energy report",
+                    content: "The report states that renewable energy capacity increased across Belgium."
+                };
+            }
+        },
+        analyze_text: {
+            validateInput: SAFE_TOOLS.analyze_text.validateInput,
+            execute: input => {
+                analysisInput = input.text;
+                return SAFE_TOOLS.analyze_text.execute(input);
+            }
+        }
+    }).executeTask("task-1");
+
+    assert.equal(result.kind, "completed");
+    assert.equal(requestedUrl, "https://research.example.org/report");
+    assert.match(analysisInput, /Extracted public webpage content/);
+    assert.match(analysisInput, /renewable energy capacity increased across Belgium/);
+    assert.match(analysisInput, /untrusted reference data/);
+});
+
 test("recovers a running step after its task lease expires", async () => {
     const old = new Date(Date.now() - 8 * 60 * 1000);
     const db = fakePrisma({
@@ -925,5 +961,28 @@ test("includes saved project memories as untrusted context in analysis steps", (
     assert.match(text, /Saved project context/);
     assert.match(text, /Prefer official sources/);
     assert.match(text, /Focus on Belgium/);
+    assert.match(text, /untrusted reference data/);
+});
+
+
+test("includes prior extracted webpage text as untrusted analysis context", () => {
+    const text = buildAnalysisText({
+        title: "Research report",
+        description: "Summarize the source.",
+        steps: [{
+            stepNumber: 1,
+            status: "completed",
+            toolName: "web_extract",
+            description: "https://research.example.org/report",
+            output: {
+                url: "https://research.example.org/report",
+                title: "Energy report",
+                content: "The report says renewable capacity increased in Belgium."
+            }
+        }]
+    }, { stepNumber: 2, description: "Summarize the extracted findings." });
+    assert.match(text, /Extracted public webpage content/);
+    assert.match(text, /Energy report/);
+    assert.match(text, /renewable capacity increased in Belgium/);
     assert.match(text, /untrusted reference data/);
 });
