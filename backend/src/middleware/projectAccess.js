@@ -3,6 +3,7 @@ const { timingSafeEqual } = require("node:crypto");
 function createProjectAccessMiddleware({
     getTask = async () => null,
     getTasks = async () => [],
+    hasProjectTasks = null,
     getSecret = () => process.env.PROJECT_MEMORY_ACCESS_TOKEN
 } = {}) {
     function requireProjectAccess(req, res, next) {
@@ -48,8 +49,12 @@ function createProjectAccessMiddleware({
 
     async function requireProjectTasksAccess(req, res, next) {
         try {
-            const tasks = await getTasks();
-            if (!(tasks || []).some(task => task?.projectId)) return next();
+            // Check the database for any linked task; never infer global access
+            // from a bounded or filtered task-list sample.
+            const linkedTasksExist = typeof hasProjectTasks === "function"
+                ? await hasProjectTasks()
+                : (await getTasks()).some(task => task?.projectId);
+            if (!linkedTasksExist) return next();
             return requireProjectAccess(req, res, next);
         } catch (error) {
             return next(error);
