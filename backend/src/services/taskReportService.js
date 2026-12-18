@@ -1303,7 +1303,6 @@ function createTaskReportService({
             if (isTruncated(response)) throw new Error("Final report response was truncated.");
             content = parseReport(responseText(response));
             candidates = validateAllClaims(content, sourceEvidence);
-                content.claimEvidence = candidates;
             content.claimEvidence = candidates;
             validateReportSources(content, stepResults, sourceEvidence);
             content.missingInformation = [];
@@ -1348,6 +1347,7 @@ function createTaskReportService({
                 if (isTruncated(response)) throw new Error("Final report response was truncated.");
                 content = parseReport(responseText(response));
                 candidates = validateAllClaims(content, sourceEvidence);
+                content.claimEvidence = candidates;
                 validateReportSources(content, stepResults, sourceEvidence);
                 content.missingInformation = [];
                 validateSubstance(content, task, completedSteps);
