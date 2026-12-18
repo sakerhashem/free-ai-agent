@@ -840,8 +840,8 @@ function Tasks() {
                                     event.target.value = "";
                                     return;
                                 }
-                                if (files.length > 5) {
-                                    setFormError("Choose no more than 5 documents.");
+                                if (files.length + selectedProjectDocumentIds.length > 5) {
+                                    setFormError("A task can use no more than 5 uploaded and saved documents combined.");
                                     setSelectedFiles([]);
                                     event.target.value = "";
                                     return;
