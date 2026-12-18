@@ -208,3 +208,15 @@ model AgentProjectDocument {
 
   @@index([projectId, createdAt])
 }
+
+
+model TaskWorkerHeartbeat {
+  workerId         String   @id
+  status           String   @default("running")
+  activeTaskCount  Int      @default(0)
+  startedAt        DateTime @default(now())
+  lastHeartbeatAt  DateTime @default(now())
+  stoppedAt        DateTime?
+
+  @@index([status, lastHeartbeatAt])
+}
