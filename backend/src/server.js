@@ -61,8 +61,9 @@ app.use(jsonBodyParser);
 const {
     requireProjectAccess,
     requireProjectTaskAccess,
+    requireProjectTasksAccess,
     requireProjectAccessForTaskCreation
-} = createProjectAccessMiddleware({ getTask: getAgentTask });
+} = createProjectAccessMiddleware({ getTask: getAgentTask, getTasks: () => getAgentTasks({ limit: 100 }) });
 
 // Request logging
 app.use((req, res, next) => {
@@ -818,7 +819,7 @@ app.post("/api/tasks", operationLimiter, requireProjectAccessForTaskCreation, as
 });
 
 // Attach a small text-based document before planning starts.
-app.post("/api/tasks/:id/attachments", operationLimiter, async (req, res) => {
+app.post("/api/tasks/:id/attachments", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const result = await addTaskAttachment(req.params.id, req.body || {});
         if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Task not found." });
@@ -832,7 +833,7 @@ app.post("/api/tasks/:id/attachments", operationLimiter, async (req, res) => {
 });
 
 // Get all tasks
-app.get("/api/tasks", async (req, res) => {
+app.get("/api/tasks", requireProjectTasksAccess, async (req, res) => {
     try {
         const tasks = await getAgentTasks({
             limit: req.query.limit,
@@ -974,7 +975,7 @@ app.post("/api/tasks/:id/execute", operationLimiter, requireProjectTaskAccess, a
 });
 
 // Cancel task
-app.patch("/api/tasks/:id/cancel", operationLimiter, async (req, res) => {
+app.patch("/api/tasks/:id/cancel", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const result = await cancelAgentTask(req.params.id);
 
@@ -1051,7 +1052,7 @@ app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, asy
 });
 
 // Update task (title, description, priority).
-app.patch("/api/tasks/:id", operationLimiter, async (req, res) => {
+app.patch("/api/tasks/:id", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const { title, description, priority } = req.body || {};
         const result = await updateAgentTask(req.params.id, { title, description, priority });
@@ -1090,7 +1091,7 @@ app.patch("/api/tasks/:id", operationLimiter, async (req, res) => {
 });
 
 // Delete task.
-app.delete("/api/tasks/:id", operationLimiter, async (req, res) => {
+app.delete("/api/tasks/:id", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
         const result = await deleteAgentTask(req.params.id);
 
