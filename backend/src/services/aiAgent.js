@@ -5,7 +5,7 @@ const getAggregatedBenchmarks = require("./benchmarkAggregation");
 const classifyTask = require("./taskClassifier");
 const sendToModel = require("./modelClient");
 const selectModels = require("./modelSelection");
-const { markModelFailure, isModelInCooldown, clearModelCooldown } = require("./modelCooldown");
+const { markModelFailure, isModelInCooldown, getModelCooldownRemainingMs, clearModelCooldown } = require("./modelCooldown");
 const { logger } = require("./logger");
 const validateAgentMessages = require("./validateAgentMessages");
 const { getHttpStatus, getRetryAfterMs, classifyExternalError } = require("./retryPolicy");
@@ -23,18 +23,22 @@ async function runModelFallback({
     modelOptions = {},
     send = sendToModel,
     isInCooldown = isModelInCooldown,
+    getCooldownRemaining = getModelCooldownRemainingMs,
     clearCooldown = clearModelCooldown,
     markFailure = markModelFailure,
     loggerInstance = logger
 }) {
     const errors = [];
+    const cooldownDelays = [];
 
     for (const model of sortedModels) {
         if (modelOptions.signal?.aborted) {
             throw modelOptions.signal.reason || new Error("Model request was cancelled.");
         }
         if (isInCooldown(model)) {
-            loggerInstance.debug("Skipping model in cooldown", { provider: model.provider, model: model.id });
+            const remainingMs = getCooldownRemaining(model);
+            if (Number.isFinite(remainingMs) && remainingMs > 0) cooldownDelays.push(remainingMs);
+            loggerInstance.debug("Skipping model in cooldown", { provider: model.provider, model: model.id, retryAfterMs: remainingMs });
             continue;
         }
 
@@ -70,7 +74,7 @@ async function runModelFallback({
         }
     }
 
-    return { model: null, answer: null, errors };
+    return { model: null, answer: null, errors, cooldownRetryAfterMs: cooldownDelays.length ? Math.min(...cooldownDelays) : null };
 }
 
 // Centrale AI-agent
@@ -135,16 +139,18 @@ async function askAgent(messages, modelOptions = {}) {
         throw new Error("No available free model found");
     }
 
-    const { model, answer, errors } = await runModelFallback({ sortedModels, messages, modelOptions });
+    const { model, answer, errors, cooldownRetryAfterMs } = await runModelFallback({ sortedModels, messages, modelOptions });
 
     if (model) {
         return { success: true, provider: model.provider, model: model.id, taskType, answer };
     }
 
     if (errors.length === 0) {
-        throw new Error(
-            "All available free models are temporarily unavailable. Please try again later."
-        );
+        const failure = new Error("All available free models are temporarily unavailable. Please try again later.");
+        failure.errorCategory = "transient";
+        failure.service = "model_provider_cooldown";
+        failure.retryAfterMs = Number.isFinite(cooldownRetryAfterMs) ? cooldownRetryAfterMs : 30000;
+        throw failure;
     }
 
     const failure = new Error(`All available models failed: ${JSON.stringify(errors)}`);

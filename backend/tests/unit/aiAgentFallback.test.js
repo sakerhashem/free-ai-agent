@@ -44,3 +44,23 @@ test("provider fallback skips a provider after its 429 and succeeds on the next 
     assert.deepEqual(calls, ["Groq", "OpenRouter"]);
     assert.equal(cooldown.has("Groq"), true);
 });
+
+
+test("all models in cooldown return a transient retry delay instead of a permanent-looking empty fallback", async () => {
+    const models = [
+        { provider: "Groq", id: "model-a" },
+        { provider: "OpenRouter", id: "model-b" }
+    ];
+    const result = await runModelFallback({
+        sortedModels: models,
+        messages: [{ role: "user", content: "create a report" }],
+        loggerInstance: logger,
+        isInCooldown: () => true,
+        getCooldownRemaining: model => model.provider === "Groq" ? 45000 : 12000,
+        send: async () => { throw new Error("must not call a cooling-down provider"); }
+    });
+
+    assert.equal(result.model, null);
+    assert.equal(result.errors.length, 0);
+    assert.equal(result.cooldownRetryAfterMs, 12000);
+});
