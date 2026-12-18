@@ -900,8 +900,27 @@ function createTaskExecutionService({
             return response("completed", taskId);
         } catch (error) {
             const message = safeErrorMessage(error);
+            const classification = classifyExternalError(error);
             const permanentReportFailure = ["task_report_prompt", "task_report_output"].includes(error?.service) &&
                 error?.errorCategory === "permanent";
+            const rateLimitedReportFailure =
+                executionStage === "report_generation" &&
+                classification.category === "rate_limited";
+            const reportRetryAfterMs = rateLimitedReportFailure
+                ? getRetryAfterMs(error, now().getTime())
+                : null;
+            const reportRetryDelayMs = rateLimitedReportFailure
+                ? calculateRetryDelay({
+                    attempt: Math.max(task?.attempts || 1, 1),
+                    retryAfterMs: reportRetryAfterMs,
+                    baseDelayMs: RATE_LIMIT_RETRY_DELAY_BASE_MS,
+                    maxDelayMs: RATE_LIMIT_RETRY_DELAY_MAX_MS,
+                    random
+                })
+                : null;
+            const reportRetryAt = rateLimitedReportFailure
+                ? new Date(now().getTime() + reportRetryDelayMs)
+                : null;
             try {
                 await withTaskLease(taskId, workerId, leaseDurationMs, transaction =>
                     transaction.agentTask.updateMany({
@@ -911,7 +930,12 @@ function createTaskExecutionService({
                             error: message,
                             failedAt: now(),
                             workerId: null,
-                            leaseExpiresAt: null
+                            leaseExpiresAt: null,
+                            ...(rateLimitedReportFailure ? {
+                                // Provider throttling is a deferral, not a consumed task attempt.
+                                attempts: { decrement: 1 },
+                                nextRunAt: reportRetryAt
+                            } : {})
                         }
                     })
                 );
@@ -932,7 +956,13 @@ function createTaskExecutionService({
                         validationStage: error?.validationStage || null,
                         safeFailureCode: error?.safeFailureCode || null,
                         attemptNumber: error?.attemptNumber || null,
-                        service: error?.service || null
+                        service: error?.service || null,
+                        errorCategory: classification.category,
+                        ...(rateLimitedReportFailure ? {
+                            retryAfterMs: reportRetryAfterMs,
+                            retryDelayMs: reportRetryDelayMs,
+                            retryAt: reportRetryAt.toISOString()
+                        } : {})
                     }
                     : { error })
             });
