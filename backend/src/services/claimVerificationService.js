@@ -19,17 +19,16 @@ const PRIMARY_INSTRUCTION = `You are an evidence verifier. ${BUNDLE_INSTRUCTION}
 const CHALLENGE_INSTRUCTION = `You are an adversarial evidence reviewer. ${BUNDLE_INSTRUCTION} Try to falsify each claim by looking for negation, conditions, exceptions, conflicting terms, dates, amounts, percentages, and scope. Return only JSON with exactly this shape: {"claims":[{"claimId":"...","sources":[{"sourceUrl":"...","assessment":"supported|partially_supported|contradicted|insufficient_evidence","evidenceQuotes":["..."]}]}]}. Include each source exactly once for each claim. Return at most one exact contiguous quote of no more than ${MAX_EVIDENCE_QUOTE_CHARS} characters for each source; a non-insufficient assessment requires a quote. Use contradicted when the source directly conflicts, partially_supported when only part is established, and insufficient_evidence when neither is established. Use supported only when the source clearly supports the complete claim and no relevant qualification contradicts it.`;
 function repairInstruction(validationError) {
     const reason = String(validationError?.message || "The previous response failed validation.")
-        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[source URL]")
-        .replace(/\\s+/g, " ")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/https?:\/\/[^\s"'<>]+/gi, "[source URL]")
+        .replace(/\s+/g, " ")
         .trim()
         .slice(0, 240);
-    return `Your previous response failed validation: ${reason}
+    return \`Your previous response failed validation: \${reason}
 Re-evaluate the exact supplied claims and complete source texts. Return exactly one JSON object and nothing else: no Markdown, code fences, commentary, or trailing text.
 Copy every evidenceQuotes value verbatim from one exact contiguous passage in that source. Do not paraphrase, normalize, reconstruct, or combine text. The quote must match the source character-for-character apart from surrounding JSON escaping. If you cannot identify an exact passage of at least 12 characters that supports the assessment, use assessment "insufficient_evidence" and evidenceQuotes []. Never invent or approximate a quote.
-Use only the supplied claim IDs and source URLs. Include every expected claim and every listed source exactly once. Keep the required schema and allowed assessment values. Do not repeat any invalid previous quote.`;
+Use only the supplied claim IDs and source URLs. Include every expected claim and every listed source exactly once. Keep the required schema and allowed assessment values. Do not repeat any invalid previous quote.\`;
 }
-
 function normalizeEvidenceText(value) {
     return typeof value === "string"
         ? value.normalize("NFC").replace(/\s+/g, " ").trim()
