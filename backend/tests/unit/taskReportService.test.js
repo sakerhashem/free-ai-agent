@@ -1101,9 +1101,9 @@ test("records final redirected source URLs and requires provenance from the orig
     });
     await assert.rejects(mismatched(task, steps), error =>
         /invalid after one repair attempt/.test(error.message) &&
-        /\([a-z_]+\/[a-z_]+:/.test(error.message) &&
-        error.validationStage === "report_validation" &&
-        error.safeFailureCode === "unknown_validation_failure"
+        /\(source_validation\/unsupported_source_url:/.test(error.message) &&
+        error.validationStage === "source_validation" &&
+        error.safeFailureCode === "unsupported_source_url"
     );
 });
 
