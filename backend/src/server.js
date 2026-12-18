@@ -31,6 +31,7 @@ const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgen
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
+const { addProjectDocuments } = require("./services/projectTaskDocumentService");
 const { createProject, listProjects, getProject, updateProject, deleteProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
 const { addProjectDocument, getProjectDocument, deleteProjectDocument } = require("./services/projectDocumentService");
 const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSION_COOKIE, PROJECT_SESSION_TTL_MS } = require("./middleware/projectAccess");
@@ -918,6 +919,23 @@ app.post("/api/tasks/:id/attachments", operationLimiter, requireProjectTaskAcces
         if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
         logger.error("Failed to attach document to agent task", { taskId: req.params.id, errorName: typeof error?.name === "string" ? error.name : "Error" });
         return res.status(500).json({ success: false, message: "Failed to add attachment." });
+    }
+});
+
+// Attach existing documents from the task's own project workspace.
+app.post("/api/tasks/:id/project-documents", operationLimiter, requireProjectTaskAccess, async (req, res) => {
+    try {
+        const result = await addProjectDocuments(req.params.id, req.body?.documentIds);
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Task not found." });
+        if (result.kind === "project_required") return res.status(400).json({ success: false, message: "The task must belong to a project before selecting its documents." });
+        if (result.kind === "documents_not_found") return res.status(404).json({ success: false, message: "One or more selected documents do not belong to this task's project." });
+        if (result.kind === "locked") return res.status(409).json({ success: false, message: "Project documents can only be attached before task planning or execution." });
+        if (result.kind === "already_attached") return res.json({ success: true, message: "These project documents are already attached.", task: result.task, attachedCount: 0 });
+        return res.status(201).json({ success: true, message: "Project documents attached.", task: result.task, attachedCount: result.attachedCount });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to attach project documents to task", { taskId: req.params.id, errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to attach project documents." });
     }
 });
 

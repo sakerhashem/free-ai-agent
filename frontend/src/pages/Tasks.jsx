@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment } from "../services/taskService";
+import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { buildTaskReportMarkdown, getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
-import { getProjects } from "../services/projectService";
+import { getProjects, getProject } from "../services/projectService";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
@@ -134,6 +134,8 @@ function Tasks() {
     const [priority, setPriority] = useState("0");
     const [projects, setProjects] = useState([]);
     const [projectId, setProjectId] = useState("");
+    const [projectDocuments, setProjectDocuments] = useState([]);
+    const [selectedProjectDocumentIds, setSelectedProjectDocumentIds] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -188,6 +190,17 @@ function Tasks() {
     }, [selectedId]);
 
     useEffect(() => { getProjects().then(setProjects).catch(() => setProjects([])); }, []);
+
+    useEffect(() => {
+        let active = true;
+        setProjectDocuments([]);
+        setSelectedProjectDocumentIds([]);
+        if (!projectId) return () => { active = false; };
+        getProject(projectId)
+            .then(project => { if (active) setProjectDocuments(Array.isArray(project?.documents) ? project.documents : []); })
+            .catch(() => { if (active) setProjectDocuments([]); });
+        return () => { active = false; };
+    }, [projectId]);
 
     useEffect(() => {
         let active = true;
@@ -265,6 +278,9 @@ function Tasks() {
                 priority: Number(priority),
                 projectId: projectId || null
             });
+            if (selectedProjectDocumentIds.length > 0) {
+                createdTask = await attachProjectDocuments(task.id, selectedProjectDocumentIds);
+            }
             setTasks(current => [task, ...current.filter(existing => existing.id !== task.id)]);
             setSelectedId(task.id);
             let createdTask = task;
@@ -282,6 +298,8 @@ function Tasks() {
             setDescription("");
             setPriority("0");
             setProjectId("");
+            setSelectedProjectDocumentIds([]);
+            setProjectDocuments([]);
             setSelectedFiles([]);
         } catch (createError) {
             setFormError(createError.message);
@@ -822,8 +840,8 @@ function Tasks() {
                                     event.target.value = "";
                                     return;
                                 }
-                                if (files.length > 5) {
-                                    setFormError("Choose no more than 5 documents.");
+                                if (files.length + selectedProjectDocumentIds.length > 5) {
+                                    setFormError("A task can use no more than 5 uploaded and saved documents combined.");
                                     setSelectedFiles([]);
                                     event.target.value = "";
                                     return;
@@ -856,6 +874,29 @@ function Tasks() {
                                 <option value="">No project</option>
                                 {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
                             </select>
+                        </>}
+                        {projectId && projectDocuments.length > 0 && <>
+                            <label htmlFor="task-project-documents">Use saved project documents (optional)</label>
+                            <select
+                                id="task-project-documents"
+                                multiple
+                                value={selectedProjectDocumentIds}
+                                onChange={event => {
+                                    const selected = Array.from(event.target.selectedOptions, option => option.value);
+                                    if (selected.length + selectedFiles.length > 5) {
+                                        setFormError("A task can use no more than 5 uploaded and saved documents combined.");
+                                        return;
+                                    }
+                                    setFormError("");
+                                    setSelectedProjectDocumentIds(selected);
+                                }}
+                                size={Math.min(5, Math.max(2, projectDocuments.length))}
+                            >
+                                {projectDocuments.map(document => (
+                                    <option key={document.id} value={document.id}>{document.name}</option>
+                                ))}
+                            </select>
+                            <p className="task-form-note">Select one or more files already stored in this project. Their extracted text is attached to this task; the original upload is not copied.</p>
                         </>}
 
                         <label htmlFor="task-priority">Priority</label>
