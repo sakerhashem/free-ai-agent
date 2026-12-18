@@ -125,3 +125,27 @@ test("rejects expired or tampered project session cookies", () => {
     assert.equal(res.statusCode, 401);
     assert.equal(nextCalled, false);
 });
+
+
+test("requires project authorization before assigning an existing task to a project", () => {
+    const middleware = createProjectAccessMiddleware({ getSecret: () => SECRET });
+    const res = responseRecorder();
+    let nextCalled = false;
+    middleware.requireProjectAccessForTaskUpdate({ body: { projectId: "project-1" }, headers: {} }, res, () => { nextCalled = true; });
+    assert.equal(res.statusCode, 401);
+    assert.equal(nextCalled, false);
+});
+
+test("allows removing a project assignment after existing-task access middleware", () => {
+    const middleware = createProjectAccessMiddleware({ getSecret: () => SECRET });
+    let nextCalled = false;
+    middleware.requireProjectAccessForTaskUpdate({ body: { projectId: null }, headers: {} }, responseRecorder(), () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+});
+
+test("does not require project authorization when a task update omits projectId", () => {
+    const middleware = createProjectAccessMiddleware({ getSecret: () => SECRET });
+    let nextCalled = false;
+    middleware.requireProjectAccessForTaskUpdate({ body: { title: "Updated" }, headers: {} }, responseRecorder(), () => { nextCalled = true; });
+    assert.equal(nextCalled, true);
+});
