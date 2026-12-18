@@ -470,7 +470,24 @@ async function verifyClaims(claims, sourceMap, {
     // exceeds the context budget; each source is still checked in both passes.
     const expandedClaims = [];
     const originalClaimIds = new Map();
-    const generatedIds = new Set(verifiableClaims.map(claim => claim.claimId));
+    const generatedIds = new Set();
+    for (const claim of verifiableClaims) {
+        if (
+            !claim ||
+            typeof claim.claimId !== "string" ||
+            !claim.claimId.trim() ||
+            typeof claim.claimText !== "string" ||
+            !Array.isArray(claim.sourceUrls) ||
+            claim.sourceUrls.length === 0 ||
+            new Set(claim.sourceUrls).size !== claim.sourceUrls.length
+        ) {
+            throw verificationInputError("Claim verification input contains an invalid claim bundle.");
+        }
+        if (generatedIds.has(claim.claimId)) {
+            throw verificationInputError("Claim verification input contains duplicate claim IDs.");
+        }
+        generatedIds.add(claim.claimId);
+    }
     for (const claim of verifiableClaims) {
         const intactBundle = createVerificationBundle([claim], sourceMap);
         if (intactBundle.withinLimits) {
