@@ -133,6 +133,7 @@ function Tasks() {
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [priority, setPriority] = useState("0");
     const [autoRun, setAutoRun] = useState(false);
+    const [scheduledAt, setScheduledAt] = useState("");
     const [requiresApproval, setRequiresApproval] = useState(false);
     const [projects, setProjects] = useState([]);
     const [projectId, setProjectId] = useState("");
@@ -280,7 +281,8 @@ function Tasks() {
                 priority: Number(priority),
                 projectId: projectId || null,
                 autoRun,
-                requiresApproval
+                requiresApproval,
+                scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null
             });
             let createdTask = task;
             if (selectedProjectDocumentIds.length > 0) {
@@ -303,6 +305,7 @@ function Tasks() {
             setPriority("0");
             setAutoRun(false);
             setRequiresApproval(false);
+            setScheduledAt("");
             setProjectId("");
             setSelectedProjectDocumentIds([]);
             setProjectDocuments([]);
@@ -991,6 +994,16 @@ function Tasks() {
                             <input type="checkbox" checked={autoRun} onChange={event => setAutoRun(event.target.checked)} />
                             Automatically run this task when the cloud worker is enabled
                         </label>
+                        <label htmlFor="task-scheduled-at">Start automatically at (optional)</label>
+                        <input
+                            id="task-scheduled-at"
+                            type="datetime-local"
+                            value={scheduledAt}
+                            min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+                            onChange={event => setScheduledAt(event.target.value)}
+                            disabled={!autoRun}
+                        />
+                        <p className="task-form-note">Scheduling requires automatic execution to be enabled. The cloud worker will not run the task before this time.</p>
                         <p className="task-form-note">Automatic execution is opt-in. The worker only processes tasks with this setting enabled; creating a task never starts execution immediately.</p>
                         <label className="task-auto-run-option">
                             <input type="checkbox" checked={requiresApproval} onChange={event => setRequiresApproval(event.target.checked)} />
