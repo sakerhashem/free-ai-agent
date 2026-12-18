@@ -173,6 +173,7 @@ model AgentProject {
 
   tasks       AgentTask[]
   memories    AgentProjectMemory[]
+  documents   AgentProjectDocument[]
 
   @@index([updatedAt])
 }
@@ -186,6 +187,22 @@ model AgentProjectMemory {
   updatedAt DateTime    @updatedAt
 
   project   AgentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model AgentProjectDocument {
+  id              String       @id @default(uuid())
+  projectId       String
+  name            String
+  contentType     String
+  content         String
+  size            Int
+  characterCount  Int
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  project         AgentProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, createdAt])
 }

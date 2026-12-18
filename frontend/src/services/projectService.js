@@ -23,3 +23,21 @@ export async function updateProject(id, payload) { return (await request(`/proje
 export async function deleteProject(id) { return request(`/projects/${encodeURIComponent(id)}`, { method: "DELETE" }); }
 export async function addProjectMemory(id, payload) { return request(`/projects/${encodeURIComponent(id)}/memories`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); }
 export async function deleteProjectMemory(id, memoryId) { return request(`/projects/${encodeURIComponent(id)}/memories/${encodeURIComponent(memoryId)}`, { method: "DELETE" }); }
+
+export async function addProjectDocument(id, file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    const contentBase64 = btoa(binary);
+    return request(`/projects/${encodeURIComponent(id)}/documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, contentBase64, contentType: file.type || "application/octet-stream" })
+    });
+}
+export async function getProjectDocument(id, documentId) {
+    return (await request(`/projects/${encodeURIComponent(id)}/documents/${encodeURIComponent(documentId)}`)).document;
+}
+export async function deleteProjectDocument(id, documentId) {
+    return request(`/projects/${encodeURIComponent(id)}/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+}

@@ -32,6 +32,7 @@ const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
 const { createProject, listProjects, getProject, updateProject, deleteProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
+const { addProjectDocument, getProjectDocument, deleteProjectDocument } = require("./services/projectDocumentService");
 const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSION_COOKIE, PROJECT_SESSION_TTL_MS } = require("./middleware/projectAccess");
 const prisma = require("./database/prismaClient");
 
@@ -792,6 +793,40 @@ app.get("/api/projects/:id", requireProjectAccess, async (req, res) => {
     } catch (error) {
         logger.error("Failed to fetch project", { errorName: typeof error?.name === "string" ? error.name : "Error" });
         return res.status(500).json({ success: false, message: "Failed to fetch project." });
+    }
+});
+
+app.post("/api/projects/:id/documents", operationLimiter, requireProjectAccess, async (req, res) => {
+    try {
+        const result = await addProjectDocument(req.params.id, req.body || {});
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project not found." });
+        return res.status(201).json({ success: true, document: result.document });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to add project document", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to add project document." });
+    }
+});
+
+app.get("/api/projects/:id/documents/:documentId", requireProjectAccess, async (req, res) => {
+    try {
+        const document = await getProjectDocument(req.params.id, req.params.documentId);
+        if (!document) return res.status(404).json({ success: false, message: "Project document not found." });
+        return res.json({ success: true, document });
+    } catch (error) {
+        logger.error("Failed to fetch project document", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to fetch project document." });
+    }
+});
+
+app.delete("/api/projects/:id/documents/:documentId", operationLimiter, requireProjectAccess, async (req, res) => {
+    try {
+        const result = await deleteProjectDocument(req.params.id, req.params.documentId);
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project document not found." });
+        return res.json({ success: true, message: "Project document deleted." });
+    } catch (error) {
+        logger.error("Failed to delete project document", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to delete project document." });
     }
 });
 

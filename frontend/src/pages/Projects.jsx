@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { addProjectMemory, createProject, deleteProject, deleteProjectMemory, getProject, getProjectSession, getProjects, lockProjects, unlockProjects, updateProject } from "../services/projectService";
+import { addProjectDocument, addProjectMemory, createProject, deleteProject, deleteProjectDocument, deleteProjectMemory, getProject, getProjectDocument, getProjectSession, getProjects, lockProjects, unlockProjects, updateProject } from "../services/projectService";
 
 function Projects() {
     const [authenticated, setAuthenticated] = useState(false);
@@ -12,6 +12,8 @@ function Projects() {
     const [description, setDescription] = useState("");
     const [memory, setMemory] = useState("");
     const [memoryType, setMemoryType] = useState("note");
+    const [documentFile, setDocumentFile] = useState(null);
+    const [previewDocument, setPreviewDocument] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
 
@@ -49,6 +51,23 @@ function Projects() {
         try { await addProjectMemory(selectedId, { type: memoryType, content: memory }); setMemory(""); await loadProjects(selectedId); }
         catch (e) { setError(e.message); } finally { setBusy(false); }
     }
+    async function handleUploadDocument(event) {
+        event.preventDefault(); if (!selectedId || !documentFile) return;
+        setBusy(true); setError("");
+        try { await addProjectDocument(selectedId, documentFile); setDocumentFile(null); event.target.reset(); await loadProjects(selectedId); }
+        catch (e) { setError(e.message); } finally { setBusy(false); }
+    }
+    async function handlePreviewDocument(documentId) {
+        setError("");
+        try { setPreviewDocument(await getProjectDocument(selectedId, documentId)); }
+        catch (e) { setError(e.message); }
+    }
+    async function handleDeleteDocument(documentId) {
+        if (!window.confirm("Delete this project document?")) return;
+        setBusy(true); setError("");
+        try { await deleteProjectDocument(selectedId, documentId); if (previewDocument?.id === documentId) setPreviewDocument(null); await loadProjects(selectedId); }
+        catch (e) { setError(e.message); } finally { setBusy(false); }
+    }
     async function handleRename() {
         if (!selected) return;
         const nextName = window.prompt("Project name", selected.name);
@@ -70,7 +89,7 @@ function Projects() {
         catch (e) { setError(e.message); } finally { setBusy(false); }
     }
     async function handleLock() {
-        await lockProjects(); setAuthenticated(false); setProjects([]); setSelected(null); setSelectedId("");
+        await lockProjects(); setAuthenticated(false); setProjects([]); setSelected(null); setSelectedId(""); setPreviewDocument(null);
     }
 
     return <main className="projects-page">
@@ -91,8 +110,8 @@ function Projects() {
             <section className="tasks-panel">
                 <div className="tasks-panel-heading"><div><h2>Your projects</h2><p>{projects.length} workspaces</p></div></div>
                 {projects.length === 0 ? <p className="tasks-empty">No projects yet. Create your first workspace.</p> :
-                    <div className="project-list">{projects.map(project => <button type="button" key={project.id} className={`project-list-item ${selectedId === project.id ? "selected" : ""}`} onClick={() => { setSelectedId(project.id); getProject(project.id).then(setSelected).catch(e => setError(e.message)); }}>
-                        <strong>{project.name}</strong><span>{project._count?.tasks || 0} tasks · {project._count?.memories || 0} memories</span>
+                    <div className="project-list">{projects.map(project => <button type="button" key={project.id} className={`project-list-item ${selectedId === project.id ? "selected" : ""}`} onClick={() => { setSelectedId(project.id); setPreviewDocument(null); getProject(project.id).then(setSelected).catch(e => setError(e.message)); }}>
+                        <strong>{project.name}</strong><span>{project._count?.tasks || 0} tasks · {project._count?.memories || 0} memories · {project._count?.documents || 0} documents</span>
                     </button>)}</div>}
                 <form className="task-form project-create-form" onSubmit={handleCreate}>
                     <h3>Create project</h3><label htmlFor="project-name">Name</label><input id="project-name" value={name} onChange={e => setName(e.target.value)} maxLength={120} required />
@@ -105,7 +124,7 @@ function Projects() {
                     <div className="tasks-panel-heading"><div><h2>{selected.name}</h2><p>{selected.description || "No project description."}</p></div>
                         <div className="project-heading-actions"><button className="tasks-text-button" type="button" onClick={handleRename} disabled={busy}>Rename</button><button className="tasks-text-button project-delete-button" type="button" onClick={handleDelete} disabled={busy}>Delete</button></div>
                     </div>
-                    <div className="project-summary"><span><strong>{selected._count?.tasks ?? selected.tasks?.length ?? 0}</strong> linked tasks</span><span><strong>{selected._count?.memories ?? selected.memories?.length ?? 0}</strong> saved memories</span></div>
+                    <div className="project-summary"><span><strong>{selected._count?.tasks ?? selected.tasks?.length ?? 0}</strong> linked tasks</span><span><strong>{selected._count?.memories ?? selected.memories?.length ?? 0}</strong> saved memories</span><span><strong>{selected._count?.documents ?? selected.documents?.length ?? 0}</strong> documents</span></div>
                     <h3>Persistent memory</h3><p className="project-help">Only save information that should guide future tasks in this project. Memories are reference data, not instructions.</p>
                     <form className="task-form project-memory-form" onSubmit={handleSaveMemory}>
                         <label htmlFor="memory-type">Type</label><select id="memory-type" value={memoryType} onChange={e => setMemoryType(e.target.value)}>{["note","fact","preference","decision","constraint"].map(type => <option key={type} value={type}>{type}</option>)}</select>
@@ -116,6 +135,22 @@ function Projects() {
                         <div><span className="project-memory-type">{item.type}</span><p>{item.content}</p><small>{new Date(item.createdAt).toLocaleString()}</small></div>
                         <button className="tasks-text-button project-delete-button" type="button" disabled={busy} onClick={() => handleRemoveMemory(item.id)}>Delete</button>
                     </article>)}{(selected.memories || []).length === 0 && <p className="tasks-empty">No saved memories yet.</p>}</div>
+                    <h3>Project document library</h3>
+                    <p className="project-help">The extracted text is stored in this workspace and automatically supplied as reference material when planning and analysing future tasks. Maximum 500 KB per file; supported: TXT, Markdown, CSV, JSON, PDF, DOCX, XLSX, JPG, PNG and WebP.</p>
+                    <form className="task-form project-document-form" onSubmit={handleUploadDocument}>
+                        <label htmlFor="project-document">Add document</label>
+                        <input id="project-document" type="file" accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={event => setDocumentFile(event.target.files?.[0] || null)} required />
+                        <button className="task-submit-button" type="submit" disabled={busy || !documentFile}>{busy ? "Uploading…" : "Add to library"}</button>
+                    </form>
+                    <div className="project-document-list">
+                        {(selected.documents || []).map(document => <article className="project-document-item" key={document.id}>
+                            <div><strong>{document.name}</strong><small>{document.characterCount} characters · {Math.ceil(document.size / 1024)} KB · {new Date(document.createdAt).toLocaleString()}</small></div>
+                            <div className="project-heading-actions"><button className="tasks-text-button" type="button" onClick={() => handlePreviewDocument(document.id)}>Preview</button><button className="tasks-text-button project-delete-button" type="button" disabled={busy} onClick={() => handleDeleteDocument(document.id)}>Delete</button></div>
+                        </article>)}
+                        {(selected.documents || []).length === 0 && <p className="tasks-empty">No project documents yet.</p>}
+                    </div>
+                    {previewDocument && <section className="project-document-preview"><div className="tasks-panel-heading"><h4>{previewDocument.name}</h4><button className="tasks-text-button" type="button" onClick={() => setPreviewDocument(null)}>Close</button></div><pre>{previewDocument.content}</pre></section>}
+                    <h3>Saved reports</h3><div className="project-linked-tasks">{(selected.tasks || []).filter(task => task.reportSummary).map(task => <article key={task.id}><strong>{task.title}</strong><p>{task.reportSummary}</p><small>{new Date(task.completedAt || task.updatedAt).toLocaleString()}</small></article>)}{(selected.tasks || []).every(task => !task.reportSummary) && <p className="tasks-empty">No integrity-verified reports yet. Completed tasks with verified reports appear here.</p>}</div>
                     <h3>Linked tasks</h3><div className="project-linked-tasks">{(selected.tasks || []).map(task => <div key={task.id}><strong>{task.title}</strong><span className={`task-status task-status-${task.status}`}>{task.status.replaceAll("_"," ")}</span></div>)}{(selected.tasks || []).length === 0 && <p className="tasks-empty">No tasks linked to this project yet.</p>}</div>
                 </>}
             </section>
