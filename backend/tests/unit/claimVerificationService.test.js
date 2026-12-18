@@ -230,12 +230,30 @@ test("retries malformed JSON once and fails permanently when the repaired respon
     assert.equal(calls, 2);
 });
 
-test("rejects invented source quotes and source URLs after the bounded repair attempt", async () => {
+test("repairs invented quotes by requiring exact source text or insufficient evidence", async () => {
     const badQuote = response("supported", ["This fabricated quote is not in the page at all."]);
-    await assert.rejects(
-        verifyClaims(claims, sourceMap, { ask: async () => badQuote }),
-        /remained invalid after one repair attempt/
-    );
+    let calls = 0;
+    const repaired = await verifyClaims(claims, sourceMap, {
+        ask: async (_messages, options) => {
+            calls += 1;
+            if (calls === 1) return badQuote;
+            if (/verbatim from one exact contiguous passage/i.test(options.systemInstruction)) {
+                assert.match(options.systemInstruction, /insufficient_evidence/i);
+                assert.match(options.systemInstruction, /quote that is not in the retrieved source/i);
+                return response("insufficient_evidence", [], {
+                    provider: "ProviderB",
+                    model: "repair-model"
+                });
+            }
+            return response("insufficient_evidence", [], {
+                provider: "ProviderC",
+                model: "challenge-model"
+            });
+        }
+    });
+    assert.equal(calls, 3);
+    assert.equal(repaired[0].validationStatus, "insufficient_evidence");
+    assert.deepEqual(repaired[0].evidenceQuotes, []);
 
     const badUrl = {
         answer: JSON.stringify({
