@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 const createTaskWorker = require("../../src/services/taskWorker");
 const { SAFE_TOOLS } = require("../../src/services/taskTools");
+const { isValidFinalReport, REPORT_FORMAT_V2 } = require("../../src/services/taskResultValidation");
 
 const TEST_TASK_ID = "a813d304-e353-4e2b-8896-bf985972d55b";
 const ENABLED = process.env.RUN_ISOLATED_TASK_WORKER_INTEGRATION === "1";
@@ -36,6 +37,9 @@ test("isolated worker executes only the explicitly configured existing test task
         assert.ok(initial, "the explicitly named integration task must exist");
         assert.equal(initial.autoRun, true, "integration task must be explicitly opted into automatic execution");
         assert.ok(initial.steps.length > 0, "integration task must have persisted steps");
+        assert.ok(initial.steps.some(step => step.toolName === "web_search"), "prototype task must include live web research");
+        assert.ok(process.env.TAVILY_API_KEY?.trim(), "TAVILY_API_KEY must be configured before starting the isolated worker");
+        assert.ok(Buffer.byteLength(process.env.TASK_REPORT_HMAC_SECRET || "", "utf8") >= 32, "TASK_REPORT_HMAC_SECRET must contain at least 32 bytes before starting the isolated worker");
         assert.ok(
             initial.steps.every(step => Object.hasOwn(SAFE_TOOLS, step.toolName)),
             "every step must use the existing safe tool allowlist"
@@ -63,10 +67,15 @@ test("isolated worker executes only the explicitly configured existing test task
         if (initial.status === "completed") {
             assert.equal(initial.progress, 100);
             assert.ok(initial.steps.every(step => step.status === "completed" && step.output !== null));
+            assert.equal(initial.result?.format, REPORT_FORMAT_V2);
+            assert.equal(isValidFinalReport(initial.result, initial.steps, initial), true, "existing completed task must contain a valid signed evidence report");
+            assert.ok(initial.result.claimEvidenceSnapshot.sources.length > 0, "final report must retain retrieved source evidence");
             const apiResponse = await fetch(`http://127.0.0.1:${process.env.PORT || 5000}/api/tasks/${TEST_TASK_ID}`);
             assert.equal(apiResponse.status, 200);
             const apiBody = await apiResponse.json();
             assert.equal(apiBody.task?.status, "completed");
+            assert.equal(apiBody.task?.integrity?.valid, true, "task API must confirm report integrity");
+            assert.equal(apiBody.task?.result?.format, REPORT_FORMAT_V2);
             const othersAfter = await prisma.agentTask.findMany({
                 where: { id: { not: TEST_TASK_ID } },
                 select: {
@@ -131,6 +140,10 @@ test("isolated worker executes only the explicitly configured existing test task
         assert.ok(current.steps.every(step => Object.hasOwn(SAFE_TOOLS, step.toolName)));
         assert.ok(current.steps.every(step => step.output !== null && step.attempts > 0));
         assert.ok(current.steps.every(step => step.startedAt instanceof Date && step.completedAt instanceof Date));
+        assert.equal(current.result?.format, REPORT_FORMAT_V2, "worker must persist the versioned final research report");
+        assert.equal(isValidFinalReport(current.result, current.steps, current), true, "persisted final report must pass HMAC and evidence-integrity validation");
+        assert.ok(current.result.claimEvidenceSnapshot.sources.length > 0, "final report must retain retrieved source evidence");
+        assert.ok(current.result.claimEvidenceSnapshot.claimEvidenceHmac, "final report must include its integrity signature");
         assert.deepEqual(
             current.steps.map(step => step.stepNumber),
             initial.steps.map(step => step.stepNumber),
@@ -144,6 +157,9 @@ test("isolated worker executes only the explicitly configured existing test task
         assert.equal(apiBody.task.id, TEST_TASK_ID);
         assert.equal(apiBody.task.status, current.status);
         assert.equal(apiBody.task.progress, current.progress);
+        assert.equal(apiBody.task.integrity?.valid, true, "task detail API must expose a valid integrity result");
+        assert.equal(apiBody.task.result?.format, REPORT_FORMAT_V2);
+        assert.equal(isValidFinalReport(apiBody.task.result, current.steps, current), true, "API response must contain the same valid signed report");
         assert.deepEqual(
             apiBody.task.steps.map(step => ({ stepNumber: step.stepNumber, status: step.status, attempts: step.attempts })),
             current.steps.map(step => ({ stepNumber: step.stepNumber, status: step.status, attempts: step.attempts }))
