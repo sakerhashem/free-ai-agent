@@ -317,7 +317,7 @@ async function askWithTimeout(
     messages,
     systemInstruction,
     timeoutMs,
-    { maxTokens, requiredContextTokens }
+    { maxTokens, requiredContextTokens, responseFormat }
 ) {
     const controller = new AbortController();
     let timeout;
@@ -332,6 +332,7 @@ async function askWithTimeout(
                 systemInstruction,
                 maxTokens,
                 requiredContextTokens,
+                responseFormat,
                 signal: controller.signal
             }),
             timedOut
@@ -388,7 +389,7 @@ async function runPass({
                 messages,
                 `${instruction}\n${repairInstruction(firstError)}`,
                 timeoutMs,
-                { maxTokens, requiredContextTokens }
+                { maxTokens, requiredContextTokens, responseFormat: "json_object" }
             );
             return {
                 results: parsePassResponse(responseText(response), claims, sourceMap),
