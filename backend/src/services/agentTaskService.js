@@ -144,7 +144,7 @@ async function getAgentTask(id) {
 }
 
 async function cancelAgentTask(id) {
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id }
         });
@@ -193,10 +193,14 @@ async function cancelAgentTask(id) {
         const updatedTask = await transaction.agentTask.findUnique({ where: { id } });
         return { kind: "cancelled", task: sanitizeTaskAttachments(updatedTask) };
     });
+    if (result.kind === "cancelled") {
+        await createTaskEvent(id, "task_cancelled", "Task cancelled by a user.", undefined, prismaClient);
+    }
+    return result;
 }
 
 async function retryAgentTask(id) {
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id },
             include: { steps: true }
@@ -269,6 +273,10 @@ async function retryAgentTask(id) {
             }))
         };
     });
+    if (result.kind === "retried") {
+        await createTaskEvent(id, "task_retried", "Task retry requested by a user.", undefined, prismaClient);
+    }
+    return result;
 }
 
 async function updateAgentTask(id, { title, description, priority, projectId, autoRun, requiresApproval } = {}) {
