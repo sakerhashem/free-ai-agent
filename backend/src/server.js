@@ -33,6 +33,7 @@ const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
 const { createProject, listProjects, getProject, updateProject, deleteProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
 const { createProjectAccessMiddleware } = require("./middleware/projectAccess");
+const prisma = require("./database/prismaClient");
 
 require("dotenv").config();
 
@@ -63,7 +64,13 @@ const {
     requireProjectTaskAccess,
     requireProjectTasksAccess,
     requireProjectAccessForTaskCreation
-} = createProjectAccessMiddleware({ getTask: getAgentTask, getTasks: () => getAgentTasks({ limit: 100 }) });
+} = createProjectAccessMiddleware({
+    getTask: getAgentTask,
+    hasProjectTasks: async () => Boolean(await prisma.agentTask.findFirst({
+        where: { projectId: { not: null } },
+        select: { id: true }
+    }))
+});
 
 // Request logging
 app.use((req, res, next) => {
