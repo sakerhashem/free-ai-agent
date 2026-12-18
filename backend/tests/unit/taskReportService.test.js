@@ -791,6 +791,7 @@ test("validates claim structure and discards model-provided quotes as evidence",
         validatedClaims,
         [{
             claimId: "C1",
+            claimText: "Seller fees are documented.",
             originalClaimText: "Seller fees are documented.",
             reportSection: "findings",
             reportIndex: 0,
