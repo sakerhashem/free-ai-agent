@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { getWorkerStatus } from "../services/workerService";
+import { getWorkerReadiness, getWorkerStatus } from "../services/workerService";
 
 const STATUS_LABELS = {
     queued: "Queued",
@@ -22,6 +22,7 @@ function formatDate(value) {
 
 export default function Worker() {
     const [status, setStatus] = useState(null);
+    const [readiness, setReadiness] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState("");
@@ -29,8 +30,9 @@ export default function Worker() {
     const refresh = useCallback(async (manual = false) => {
         if (manual) setRefreshing(true);
         try {
-            const latest = await getWorkerStatus();
+            const [latest, latestReadiness] = await Promise.all([getWorkerStatus(), getWorkerReadiness()]);
             setStatus(latest);
+            setReadiness(latestReadiness);
             setError("");
         } catch (requestError) {
             setError(requestError.message);
@@ -70,6 +72,30 @@ export default function Worker() {
                 <section className="worker-panel"><p>Loading worker status…</p></section>
             ) : status ? (
                 <>
+                    <section className="worker-panel worker-queue-panel">
+                        <div className="worker-section-heading">
+                            <div>
+                                <h2>Operational readiness</h2>
+                                <p>{readiness?.ready ? "Core prerequisites passed." : "One or more prerequisites need attention."}</p>
+                            </div>
+                            <strong>{readiness?.ready ? "Ready" : "Not ready"}</strong>
+                        </div>
+                        <div className="worker-queue-grid">
+                            {(readiness?.checks || []).map(check => (
+                                <div className="worker-queue-item" key={check.id}>
+                                    <span>{check.label}: {check.message}</span>
+                                    <strong>{check.status === "passed" ? "OK" : check.status === "enabled" ? "On" : check.status === "disabled" ? "Off" : "!"}</strong>
+                                </div>
+                            ))}
+                        </div>
+                        {readiness?.configuration?.issues?.length > 0 && (
+                            <ul className="error-message">
+                                {readiness.configuration.issues.map(issue => <li key={issue.key}>{issue.message}</li>)}
+                            </ul>
+                        )}
+                        <p className="worker-safety-note">Readiness checks are diagnostic only. They do not start a worker, change settings, or execute tasks. Embedded activation remains controlled by the server environment.</p>
+                    </section>
+
                     <section className="worker-overview">
                         <article className="worker-panel worker-status-panel">
                             <span className={status.online ? "worker-indicator online" : "worker-indicator offline"} />
