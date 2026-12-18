@@ -4,6 +4,7 @@ const planAgentTask = require("./taskPlanner");
 const executeAgentTask = require("./taskExecutionService");
 const { logger } = require("./logger");
 const { calculateRetryDelay, classifyExternalError } = require("./retryPolicy");
+const { createWorkerHeartbeatService } = require("./workerHeartbeatService");
 
 const DEFAULTS = Object.freeze({
     pollingIntervalMs: 5000,
@@ -141,6 +142,8 @@ function createTaskWorker({
     let pollPromise = null;
     let pollInFlight = false;
     const activeTasks = new Map();
+    const heartbeatService = createWorkerHeartbeatService({ prismaClient, workerId, now });
+    let statusHeartbeatTimer = null;
 
     function taskLog(level, message, taskId, metadata = {}) {
         loggerInstance[level](message, { taskId, workerId, ...metadata });
@@ -478,6 +481,14 @@ function createTaskWorker({
         heartbeatTimer = setIntervalFn(() => {
             renewLeases();
         }, Math.max(1000, Math.floor(config.leaseDurationMs / 3)));
+        statusHeartbeatTimer = setIntervalFn(() => {
+            heartbeatService.heartbeat(activeTasks.size).catch(error => {
+                loggerInstance.warn("Worker status heartbeat failed", { workerId, error });
+            });
+        }, 15000);
+        heartbeatService.heartbeat(0).catch(error => {
+            loggerInstance.warn("Initial worker status heartbeat failed", { workerId, error });
+        });
         loggerInstance.info("Task worker started", {
             workerId,
             pollingIntervalMs: config.pollingIntervalMs,
@@ -494,6 +505,9 @@ function createTaskWorker({
         }
 
         stopping = true;
+        heartbeatService.heartbeat(activeTasks.size, "stopping").catch(error => {
+            loggerInstance.warn("Worker stopping heartbeat failed", { workerId, error });
+        });
         if (pollTimer) clearTimeoutFn(pollTimer);
         pollTimer = null;
 
@@ -512,6 +526,11 @@ function createTaskWorker({
         if (timeoutHandle) clearTimeoutFn(timeoutHandle);
         if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
         heartbeatTimer = null;
+        if (statusHeartbeatTimer) clearIntervalFn(statusHeartbeatTimer);
+        statusHeartbeatTimer = null;
+        await heartbeatService.stop(activeTasks.size).catch(error => {
+            loggerInstance.warn("Worker stopped heartbeat failed", { workerId, error });
+        });
 
         const activeTaskIds = [...activeTasks.keys()];
         loggerInstance.info(outcome === "drained"
