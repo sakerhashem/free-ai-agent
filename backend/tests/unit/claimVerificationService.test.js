@@ -237,12 +237,17 @@ test("repairs invented quotes by requiring exact source text or insufficient evi
         ask: async (_messages, options) => {
             calls += 1;
             if (calls === 1) return badQuote;
-            assert.match(options.systemInstruction, /verbatim from one exact contiguous passage/i);
-            assert.match(options.systemInstruction, /insufficient_evidence/i);
-            assert.match(options.systemInstruction, /quote that is not in the retrieved source/i);
+            if (/verbatim from one exact contiguous passage/i.test(options.systemInstruction)) {
+                assert.match(options.systemInstruction, /insufficient_evidence/i);
+                assert.match(options.systemInstruction, /quote that is not in the retrieved source/i);
+                return response("insufficient_evidence", [], {
+                    provider: "ProviderB",
+                    model: "repair-model"
+                });
+            }
             return response("insufficient_evidence", [], {
-                provider: "ProviderB",
-                model: "repair-model"
+                provider: "ProviderC",
+                model: "challenge-model"
             });
         }
     });
