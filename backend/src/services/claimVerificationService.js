@@ -107,7 +107,7 @@ function createVerificationBundle(claims, sourceMap) {
     const longestInstruction = [
         PRIMARY_INSTRUCTION,
         CHALLENGE_INSTRUCTION
-    ].sort((a, b) => b.length - a.length)[0] + REPAIR_INSTRUCTION;
+    ].sort((a, b) => b.length - a.length)[0] + repairInstruction();
     const inputTokens = messages.reduce((total, message) =>
         total + estimateTokenUpperBound(message.content), 0);
     const requiredContextTokens = inputTokens +
