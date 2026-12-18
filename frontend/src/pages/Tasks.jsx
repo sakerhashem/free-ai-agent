@@ -3,7 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
-import { getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
+import { buildTaskReportMarkdown, getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 import { getProjects } from "../services/projectService";
 
 const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
@@ -35,6 +35,27 @@ function collectSources(value, sources = new Set()) {
         Object.values(value).forEach(item => collectSources(item, sources));
     }
     return [...sources];
+}
+
+function downloadTaskReport(report, taskTitle) {
+    const markdown = buildTaskReportMarkdown(report, taskTitle);
+    if (!markdown) return;
+
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const filename = String(taskTitle || "research-report")
+        .normalize("NFKD")
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "")
+        .toLowerCase()
+        .slice(0, 70) || "research-report";
+    anchor.href = objectUrl;
+    anchor.download = `${filename}.md`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(objectUrl);
 }
 
 function safeTextList(value) {
@@ -682,10 +703,19 @@ function Tasks() {
                                     report ? (
                                         <section className="task-final-report" aria-label="Final task report">
                                             <div className="task-report-heading">
-                                                <h4>Final report</h4>
-                                                <span>{report.provider && report.model
-                                                    ? `Prepared with ${report.provider} · ${report.model}`
-                                                    : "Prepared from stored step results"}</span>
+                                                <div>
+                                                    <h4>Final report</h4>
+                                                    <span>{report.provider && report.model
+                                                        ? `Prepared with ${report.provider} · ${report.model}`
+                                                        : "Prepared from stored step results"}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    className="task-report-export"
+                                                    onClick={() => downloadTaskReport(report, displayedTask.title)}
+                                                >
+                                                    Export Markdown
+                                                </button>
                                             </div>
                                             <section>
                                                 <h5>Summary</h5>
