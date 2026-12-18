@@ -906,10 +906,15 @@ function createTaskExecutionService({
             const rateLimitedReportFailure =
                 executionStage === "report_generation" &&
                 classification.category === "rate_limited";
+            const transientVerificationFailure =
+                executionStage === "report_generation" &&
+                error?.service === "claim_verification" &&
+                classification.category === "transient";
+            const deferReportFailure = rateLimitedReportFailure || transientVerificationFailure;
             const reportRetryAfterMs = rateLimitedReportFailure
                 ? getRetryAfterMs(error, now().getTime())
                 : null;
-            const reportRetryDelayMs = rateLimitedReportFailure
+            const reportRetryDelayMs = deferReportFailure
                 ? calculateRetryDelay({
                     attempt: Math.max(task?.attempts || 1, 1),
                     retryAfterMs: reportRetryAfterMs,
@@ -918,7 +923,7 @@ function createTaskExecutionService({
                     random
                 })
                 : null;
-            const reportRetryAt = rateLimitedReportFailure
+            const reportRetryAt = deferReportFailure
                 ? new Date(now().getTime() + reportRetryDelayMs)
                 : null;
             try {
@@ -931,8 +936,8 @@ function createTaskExecutionService({
                             failedAt: now(),
                             workerId: null,
                             leaseExpiresAt: null,
-                            ...(rateLimitedReportFailure ? {
-                                // Provider throttling is a deferral, not a consumed task attempt.
+                            ...(deferReportFailure ? {
+                                // Temporary provider outages are deferrals, not consumed task attempts.
                                 attempts: { decrement: 1 },
                                 nextRunAt: reportRetryAt
                             } : {})
@@ -958,10 +963,13 @@ function createTaskExecutionService({
                         attemptNumber: error?.attemptNumber || null,
                         service: error?.service || null,
                         errorCategory: classification.category,
-                        ...(rateLimitedReportFailure ? {
+                        ...(deferReportFailure ? {
                             retryAfterMs: reportRetryAfterMs,
                             retryDelayMs: reportRetryDelayMs,
-                            retryAt: reportRetryAt.toISOString()
+                            retryAt: reportRetryAt.toISOString(),
+                            deferredFailure: transientVerificationFailure
+                                ? "transient_claim_verification"
+                                : "provider_rate_limit"
                         } : {})
                     }
                     : { error })

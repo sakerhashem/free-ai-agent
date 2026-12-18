@@ -790,6 +790,48 @@ test("defers a report-generation 429 without consuming task attempts or rerunnin
     assert.equal(db.state.steps[0].attempts, 1);
 });
 
+test("defers transient claim verification failures without consuming task attempts or rerunning completed steps", async () => {
+    const clock = new Date("2026-03-01T00:00:00.000Z");
+    const persistedOutput = { analyzed: "All research steps were already persisted." };
+    const db = fakePrisma({
+        steps: [makeStep(1, {
+            status: "completed",
+            attempts: 1,
+            output: persistedOutput,
+            completedAt: clock
+        })],
+        task: {
+            status: "execution_failed",
+            attempts: 2,
+            maxAttempts: 3
+        }
+    });
+    let reportCalls = 0;
+    const verificationError = Object.assign(
+        new Error("All available free models are temporarily unavailable. Please try again later."),
+        { service: "claim_verification", errorCategory: "transient" }
+    );
+    const service = makeService(db, { analyze_text: textTool }, {
+        now: () => clock,
+        random: () => 0.5,
+        createReport: async () => {
+            reportCalls += 1;
+            throw verificationError;
+        }
+    });
+
+    await assert.rejects(service.executeTask("task-1"), /temporarily unavailable/);
+
+    assert.equal(reportCalls, 1);
+    assert.equal(db.state.task.status, "execution_failed");
+    assert.equal(db.state.task.attempts, 2);
+    assert.ok(db.state.task.nextRunAt.getTime() > clock.getTime());
+    assert.ok(db.state.task.nextRunAt.getTime() <= clock.getTime() + 60000);
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, persistedOutput);
+    assert.equal(db.state.steps[0].attempts, 1);
+});
+
 test("does not mark a task complete when final report generation fails and preserves step output", async () => {
     const db = fakePrisma();
     const service = makeService(db, { analyze_text: textTool }, {
