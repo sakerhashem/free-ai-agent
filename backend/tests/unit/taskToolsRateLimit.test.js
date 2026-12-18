@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createServiceRequestGate } = require("../../src/services/serviceRequestGate");
-const { createWebSearch, SAFE_TOOLS, validateSearchInput } = require("../../src/services/taskTools");
+const { createWebSearch, createWebExtract, SAFE_TOOLS, validateSearchInput, validateExtractInput } = require("../../src/services/taskTools");
 
 const API_KEY = "tvly-test-key";
 
@@ -117,7 +117,7 @@ test("requires a Tavily key and does not silently use Wikipedia", async () => {
         return true;
     });
     assert.equal(calls, 0);
-    assert.deepEqual(Object.keys(SAFE_TOOLS).sort(), ["analyze_text", "web_search"]);
+    assert.deepEqual(Object.keys(SAFE_TOOLS).sort(), ["analyze_text", "web_extract", "web_search"]);
 });
 
 test("reads TAVILY_API_KEY at invocation time for backend dotenv load order", async () => {
@@ -577,4 +577,85 @@ test("rejects missing or empty snippets before ranking", async () => {
     assert.equal(result.results.length, 1);
     assert.equal(result.quality.rejectedResults, 2);
     assert.equal(result.quality.rejectedForRelevance, 0);
+});
+
+
+test("web_extract requests one public page through Tavily and bounds returned text", async () => {
+    let request;
+    const webExtract = createWebExtract({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async (...args) => {
+            request = args;
+            return { data: { results: [{
+                url: "https://research.example.org/report",
+                title: "Research report",
+                raw_content: `Useful research content ${"evidence ".repeat(2000)}`
+            }] } };
+        }
+    });
+    const result = await webExtract({ url: "https://research.example.org/report#overview" });
+    assert.equal(request[0], "https://api.tavily.com/extract");
+    assert.deepEqual(request[1].urls, ["https://research.example.org/report"]);
+    assert.equal(request[1].format, "text");
+    assert.equal(request[2].headers.Authorization, `Bearer ${API_KEY}`);
+    assert.equal(request[2].timeout, 15000);
+    assert.equal(result.source, "Tavily Extract");
+    assert.equal(result.url, "https://research.example.org/report");
+    assert.equal(result.title, "Research report");
+    assert.ok(result.content.length <= 10000);
+});
+
+test("web_extract accepts only bounded public HTTPS URLs", () => {
+    assert.deepEqual(validateExtractInput({ url: " https://example.org/article#section " }), {
+        url: "https://example.org/article"
+    });
+    for (const url of [
+        "http://example.org/article",
+        "ftp://example.org/article",
+        "https://localhost/private",
+        "https://127.0.0.1/private",
+        "https://192.168.1.1/private",
+        "https://user:pass@example.org/private",
+        "https://example.org:8443/private",
+        "https://example.org/" + "x".repeat(900)
+    ]) {
+        assert.throws(() => validateExtractInput({ url }), /public HTTPS|900 characters/);
+    }
+    assert.throws(() => validateExtractInput({ url: "https://example.org", extra: true }), /unsupported fields/);
+});
+
+test("web_extract requires the configured Tavily API key and does not make a request", async () => {
+    let calls = 0;
+    const webExtract = createWebExtract({
+        apiKey: "",
+        httpPost: async () => { calls += 1; }
+    });
+    await assert.rejects(webExtract({ url: "https://example.org" }), error => {
+        assert.equal(error.name, "ConfigurationError");
+        assert.equal(error.service, "Tavily Extract");
+        assert.equal(error.errorCategory, "permanent");
+        return true;
+    });
+    assert.equal(calls, 0);
+});
+
+test("web_extract rejects malformed responses and empty page text", async () => {
+    const malformed = createWebExtract({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async () => ({ data: { results: {} } })
+    });
+    await assert.rejects(malformed({ url: "https://example.org" }), /invalid response/i);
+
+    const empty = createWebExtract({
+        apiKey: API_KEY,
+        requestGate: { run: operation => operation() },
+        httpPost: async () => ({ data: { results: [{ raw_content: "  " }] } })
+    });
+    await assert.rejects(empty({ url: "https://example.org" }), error => {
+        assert.equal(error.name, "NoExtractableContentError");
+        assert.equal(error.errorCategory, "permanent");
+        return true;
+    });
 });
