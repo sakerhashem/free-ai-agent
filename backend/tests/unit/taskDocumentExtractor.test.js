@@ -13,6 +13,34 @@ function encoded(value) {
     return Buffer.from(value).toString("base64");
 }
 
+function makePng(width = 1, height = 1) {
+    const buffer = Buffer.alloc(24);
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(buffer);
+    buffer.writeUInt32BE(width, 16);
+    buffer.writeUInt32BE(height, 20);
+    return buffer;
+}
+
+function makeJpeg(width = 1, height = 1) {
+    const buffer = Buffer.alloc(23);
+    buffer.set([0xff, 0xd8, 0xff, 0xc0]);
+    buffer.writeUInt16BE(17, 4);
+    buffer[6] = 8;
+    buffer.writeUInt16BE(height, 7);
+    buffer.writeUInt16BE(width, 9);
+    return buffer;
+}
+
+function makeWebp(width = 1, height = 1) {
+    const buffer = Buffer.alloc(30);
+    buffer.write("RIFF", 0, "ascii");
+    buffer.writeUInt32LE(22, 4);
+    buffer.write("WEBPVP8X", 8, "ascii");
+    buffer.writeUIntLE(width - 1, 24, 3);
+    buffer.writeUIntLE(height - 1, 27, 3);
+    return buffer;
+}
+
 function crc32(buffer) {
     let crc = 0xffffffff;
     for (const byte of buffer) {
@@ -213,10 +241,10 @@ test("rejects files that contain no readable text", async () => {
 
 test("extracts OCR text from supported image formats", async () => {
     const cases = [
-        ["scan.jpg", Buffer.from([0xff, 0xd8, 0xff, 0x00])],
-        ["scan.jpeg", Buffer.from([0xff, 0xd8, 0xff, 0x00])],
-        ["scan.png", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0])],
-        ["scan.webp", Buffer.from("RIFF0000WEBP", "ascii")]
+        ["scan.jpg", makeJpeg()],
+        ["scan.jpeg", makeJpeg()],
+        ["scan.png", makePng()],
+        ["scan.webp", makeWebp()]
     ];
     const seen = [];
     const extract = createTaskDocumentExtractor({
@@ -245,7 +273,7 @@ test("rejects image data whose signature does not match the extension", async ()
 test("rejects images when OCR returns no readable text", async () => {
     const extract = createTaskDocumentExtractor({ recognizeImage: async () => "  \n " });
     await assert.rejects(
-        extract({ name: "blank.png", contentBase64: encoded(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) }),
+        extract({ name: "blank.png", contentBase64: encoded(makePng()) }),
         /No readable text/
     );
 });
@@ -255,7 +283,49 @@ test("rejects image OCR output beyond the extraction limit", async () => {
         recognizeImage: async () => "x".repeat(MAX_EXTRACTED_CHARS + 1)
     });
     await assert.rejects(
-        extract({ name: "large.jpg", contentBase64: encoded(Buffer.from([0xff, 0xd8, 0xff])) }),
+        extract({ name: "large.jpg", contentBase64: encoded(makeJpeg()) }),
         /exceeds 20,000 characters/
+    );
+});
+
+test("rejects images exceeding the maximum width or height before OCR", async () => {
+    let ocrCalled = false;
+    const extract = createTaskDocumentExtractor({
+        recognizeImage: async () => {
+            ocrCalled = true;
+            return "should not run";
+        }
+    });
+    await assert.rejects(
+        extract({ name: "wide.png", contentBase64: encoded(makePng(8001, 1)) }),
+        /dimensions exceed the supported limit/
+    );
+    assert.equal(ocrCalled, false);
+});
+
+test("rejects images exceeding the 40 megapixel limit before OCR", async () => {
+    let ocrCalled = false;
+    const extract = createTaskDocumentExtractor({
+        recognizeImage: async () => {
+            ocrCalled = true;
+            return "should not run";
+        }
+    });
+    await assert.rejects(
+        extract({ name: "huge.webp", contentBase64: encoded(makeWebp(8000, 5001)) }),
+        /dimensions exceed the supported limit/
+    );
+    assert.equal(ocrCalled, false);
+});
+
+test("rejects image files with missing or malformed dimension headers", async () => {
+    const extract = createTaskDocumentExtractor({ recognizeImage: async () => "should not run" });
+    await assert.rejects(
+        extract({ name: "truncated.jpg", contentBase64: encoded(Buffer.from([0xff, 0xd8, 0xff, 0xc0])) }),
+        /does not match/
+    );
+    await assert.rejects(
+        extract({ name: "invalid.png", contentBase64: encoded(makePng(0, 10)) }),
+        /dimensions are invalid/
     );
 });
