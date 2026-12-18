@@ -262,7 +262,7 @@ async function updateAgentTask(id, { title, description, priority, projectId } =
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
             where: { id },
-            include: { steps: true }
+            include: { steps: true, project: { select: { id: true, name: true } } }
         });
 
         if (!task) {
@@ -347,7 +347,7 @@ async function updateAgentTask(id, { title, description, priority, projectId } =
         const updatedTask = await transaction.agentTask.update({
             where: { id },
             data: updateData,
-            include: { steps: { orderBy: { stepNumber: "asc" } } }
+            include: { steps: { orderBy: { stepNumber: "asc" } }, project: { select: { id: true, name: true } } }
         });
 
         return {
