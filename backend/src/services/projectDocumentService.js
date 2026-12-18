@@ -53,4 +53,4 @@ function createProjectDocumentService({ prismaClient = prisma, extractDocument =
 }
 
 const defaultService = createProjectDocumentService();
-module.exports = { ...defaultService, createProjectDocumentService, MAX_PROJECT_DOCUMENTS, MAX_PROJECT_DOCUMENT_CHARS, MAX_UPLOAD_BYTES, MAX_PROJECT_DOCUMENT_BYTES };
+module.exports = { ...defaultService, createProjectDocumentService, MAX_PROJECT_DOCUMENTS, MAX_UPLOAD_BYTES, MAX_PROJECT_DOCUMENT_BYTES };
