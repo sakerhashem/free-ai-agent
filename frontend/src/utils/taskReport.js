@@ -62,7 +62,7 @@ export function buildTaskReportMarkdown(report, taskTitle = "Research report") {
     if (!report || typeof report !== "object" || Array.isArray(report)) return "";
 
     const lines = [
-        `# ${String(taskTitle || "Research report").replace(/[\\r\\n]+/g, " ").trim() || "Research report"}`,
+        `# ${String(taskTitle || "Research report").replace(/[\r\n]+/g, " ").trim() || "Research report"}`,
         "",
         "## Summary",
         typeof report.summary === "string" ? report.summary.trim() : "No summary available.",
@@ -92,7 +92,7 @@ export function buildTaskReportMarkdown(report, taskTitle = "Research report") {
                 lines.push(`   - Evidence status: ${String(claim.validationStatus || "not specified").replaceAll("_", " ")}`);
                 for (const evidence of Array.isArray(claim.evidenceQuotes) ? claim.evidenceQuotes : []) {
                     if (typeof evidence?.quote === "string" && evidence.quote.trim()) {
-                        lines.push(`   - Evidence quote: “${evidence.quote.trim().replace(/[\\r\\n]+/g, " ")}”`);
+                        lines.push(`   - Evidence quote: “${evidence.quote.trim().replace(/[\r\n]+/g, " ")}”`);
                     }
                 }
                 for (const source of Array.isArray(claim.sourceUrls) ? claim.sourceUrls : []) {
