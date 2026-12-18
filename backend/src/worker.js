@@ -1,4 +1,11 @@
 require("dotenv").config();
+const { isStandaloneTaskWorkerEnabled } = require("./services/workerActivation");
+
+if (!isStandaloneTaskWorkerEnabled()) {
+    process.stdout.write("Standalone task worker is disabled. Set ENABLE_STANDALONE_TASK_WORKER=true to start it intentionally.\n");
+    process.exit(0);
+}
+
 const { readTaskIdFilterFromArgs } = require("./services/taskWorker");
 const hasUsableModel = require("./services/taskModelAvailability");
 
