@@ -31,6 +31,7 @@ async function createTaskEvent(taskId, type, message, metadata, client = prisma)
     if (typeof message !== "string" || !message.trim() || message.length > 240) {
         throw new TypeError("Task event message must contain 1 to 240 characters.");
     }
+    if (!client.agentTaskEvent || typeof client.agentTaskEvent.create !== "function") return null;
     return client.agentTaskEvent.create({
         data: {
             taskId,
