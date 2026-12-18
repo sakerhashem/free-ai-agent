@@ -41,6 +41,7 @@ test("stores an extracted project document and returns metadata without its cont
     assert.equal(result.document.name, "brief.md");
     assert.equal(Object.hasOwn(result.document, "content"), false);
     assert.equal(db.state.documents[0].content, "Research the requirements.");
+    assert.equal((await service.getProjectDocument("another-project", "d1")), null);
 });
 
 test("rejects documents for missing projects and only deletes within the project", async () => {
