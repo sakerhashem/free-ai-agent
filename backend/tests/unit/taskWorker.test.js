@@ -15,6 +15,7 @@ function makeTask(id, overrides = {}) {
         title: `Task ${id}`,
         description: "Research topic",
         priority: 0,
+        autoRun: true,
         status: "planned",
         progress: 0,
         plan: { steps: [] },
@@ -176,6 +177,27 @@ test("an isolated worker processes only its explicit task id", async () => {
     assert.equal(db.tasks.get(otherQueued.id).attempts, 1);
     assert.equal(db.tasks.get(otherPlanned.id).status, "planned");
     assert.equal(db.tasks.get(otherPlanned.id).attempts, 1);
+    await worker.stop();
+});
+
+test("global worker only plans and executes tasks explicitly opted into automatic execution", async () => {
+    const enabled = makeTask("auto-enabled", { status: "queued", autoRun: true });
+    const disabled = makeTask("auto-disabled", { status: "queued", autoRun: false });
+    const db = makeDatabase([enabled, disabled]);
+    const executedIds = [];
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-auto-run-opt-in",
+        config: workerConfig(),
+        loggerInstance: silentLogger,
+        planTask: async task => ({ kind: "planned", task: { ...task, status: "planned" } }),
+        executeTask: async taskId => { executedIds.push(taskId); return { kind: "completed" }; }
+    });
+    assert.equal(await worker.pollOnce(), 1);
+    await waitFor(() => executedIds.length === 1);
+    assert.equal(db.queries[0].where.autoRun, true);
+    assert.deepEqual(executedIds, [enabled.id]);
+    assert.equal(disabled.status, "queued");
     await worker.stop();
 });
 
