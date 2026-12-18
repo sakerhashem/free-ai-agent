@@ -50,6 +50,8 @@ async function getWorkerReadiness({
     }
 
     const embeddedWorkerEnabled = String(env.ENABLE_EMBEDDED_WORKER || "").toLowerCase() === "true";
+    const tavilyConfigured = typeof env.TAVILY_API_KEY === "string" && env.TAVILY_API_KEY.trim().length > 0;
+    const reportSecretValid = typeof env.TASK_REPORT_HMAC_SECRET === "string" && Buffer.byteLength(env.TASK_REPORT_HMAC_SECRET, "utf8") >= 32;
     const checks = [
         {
             id: "database",
@@ -64,6 +66,18 @@ async function getWorkerReadiness({
             message: config.valid ? "Worker settings are within supported limits." : "One or more worker settings need correction."
         },
         {
+            id: "web-research",
+            label: "Web research provider",
+            status: tavilyConfigured ? "passed" : "failed",
+            message: tavilyConfigured ? "Tavily Search and Extract are configured." : "TAVILY_API_KEY is missing; live web research cannot run."
+        },
+        {
+            id: "report-signing",
+            label: "Research report signing",
+            status: reportSecretValid ? "passed" : "failed",
+            message: reportSecretValid ? "Report signing secret is configured." : "TASK_REPORT_HMAC_SECRET must contain at least 32 bytes."
+        },
+        {
             id: "activation",
             label: "Embedded worker activation",
             status: embeddedWorkerEnabled ? "enabled" : "disabled",
@@ -73,7 +87,7 @@ async function getWorkerReadiness({
         }
     ];
 
-    const ready = databaseConnected && config.valid;
+    const ready = databaseConnected && config.valid && tavilyConfigured && reportSecretValid;
     return {
         ready,
         status: ready ? "ready" : "not_ready",
