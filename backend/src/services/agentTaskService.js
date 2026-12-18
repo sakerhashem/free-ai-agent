@@ -7,6 +7,7 @@ const {
     isValidFinalReport
 } = require("./taskResultValidation");
 const { logger } = require("./logger");
+const { createTaskEvent } = require("./taskEventService");
 
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
@@ -88,7 +89,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
         if (!project) throw new TypeError("Selected project does not exist.");
     }
 
-    return prismaClient.agentTask.create({
+    const createdTask = await prismaClient.agentTask.create({
         data: {
             title: cleanTitle,
             description: cleanDescription,
@@ -103,6 +104,12 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
             project: { select: { id: true, name: true } }
         }
     });
+    await createTaskEvent(createdTask.id, "task_created", "Task created.", {
+        autoRun: createdTask.autoRun,
+        requiresApproval: createdTask.requiresApproval,
+        projectId: createdTask.projectId || null
+    }, prismaClient);
+    return createdTask;
 }
 
 async function getAgentTasks({ limit = 20, status } = {}) {
@@ -129,7 +136,8 @@ async function getAgentTask(id) {
                     stepNumber: "asc"
                 }
             },
-            project: { select: { id: true, name: true } }
+            project: { select: { id: true, name: true } },
+            events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 }
         }
     });
     return sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance));
@@ -377,7 +385,7 @@ async function updateAgentTask(id, { title, description, priority, projectId, au
 }
 
 async function approveAgentTask(id) {
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id } });
         if (!task) return { kind: "not_found" };
         if (!task.requiresApproval) return { kind: "not_required", task: sanitizeTaskAttachments(task) };
@@ -397,11 +405,13 @@ async function approveAgentTask(id) {
         }
         return { kind: "approved", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id } })) };
     });
+    if (result.kind === "approved") await createTaskEvent(id, "task_approved", "Task approved by a user.", undefined, prismaClient);
+    return result;
 }
 
 async function requireAgentTaskStepApproval(taskId, stepNumber) {
     if (!Number.isInteger(stepNumber) || stepNumber < 1) throw new TypeError("Step number must be a positive integer.");
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
         if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
@@ -425,11 +435,13 @@ async function requireAgentTaskStepApproval(taskId, stepNumber) {
         if (updated.count !== 1) return { kind: "step_not_editable", task: sanitizeTaskAttachments(task) };
         return { kind: "required", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } })) };
     });
+    if (result.kind === "required") await createTaskEvent(taskId, "step_approval_required", `Step ${stepNumber} now requires approval.`, { stepNumber }, prismaClient);
+    return result;
 }
 
 async function approveAgentTaskStep(taskId, stepNumber) {
     if (!Number.isInteger(stepNumber) || stepNumber < 1) throw new TypeError("Step number must be a positive integer.");
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
         if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
@@ -460,6 +472,8 @@ async function approveAgentTaskStep(taskId, stepNumber) {
         }
         return { kind: "approved", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } })) };
     });
+    if (result.kind === "approved") await createTaskEvent(taskId, "step_approved", `Step ${stepNumber} approved by a user.`, { stepNumber }, prismaClient);
+    return result;
 }
 
 async function deleteAgentTask(id) {

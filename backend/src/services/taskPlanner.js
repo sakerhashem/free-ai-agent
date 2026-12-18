@@ -6,6 +6,7 @@ const { classifyTaskIntent } = require("./taskClassifier");
 const { normalizeStepDependencies } = require("./taskDependencies");
 const { buildProjectReportContext } = require("./projectReportContext");
 const { buildProjectDocumentContext } = require("./projectDocumentContext");
+const { createTaskEvent } = require("./taskEventService");
 
 const ALLOWED_TOOL_NAMES = Object.freeze(Object.keys(SAFE_TOOLS));
 
@@ -279,6 +280,7 @@ function createTaskPlanner({
                     include: { steps: { orderBy: { stepNumber: "asc" } } }
                 });
             });
+            await createTaskEvent(currentTask.id, "task_planned", `Task plan created with ${steps.length} steps.`, { stepCount: steps.length }, prismaClient);
 
             loggerInstance.info("Agent task planned", {
                 taskId: currentTask.id,

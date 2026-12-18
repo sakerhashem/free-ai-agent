@@ -12,6 +12,7 @@ const { logger } = require("./logger");
 const { getStepDependencyError } = require("./taskDependencies");
 const { buildProjectReportContext } = require("./projectReportContext");
 const { buildProjectDocumentContext } = require("./projectDocumentContext");
+const { createTaskEvent } = require("./taskEventService");
 const {
     calculateRetryDelay,
     classifyExternalError,
@@ -420,6 +421,9 @@ function createTaskExecutionService({
             );
             if (!fencedClaim.owned) return { kind: "lease_lost" };
             const claim = fencedClaim.value;
+            if (claim.count === 1) {
+                await createTaskEvent(task.id, "step_started", `Step ${step.stepNumber} started.`, { stepNumber: step.stepNumber, toolName: step.toolName }, prismaClient);
+            }
 
             if (claim.count !== 1) {
                 const currentStep = await prismaClient.agentTaskStep.findUnique({ where: { id: step.id } });
@@ -477,6 +481,7 @@ function createTaskExecutionService({
                 const completed = persisted.value;
                 if (completed.count !== 1) return { kind: "cancelled" };
                 if (completed.progressCount !== 1) return { kind: "lease_lost" };
+                await createTaskEvent(task.id, "step_completed", `Step ${step.stepNumber} completed.`, { stepNumber: step.stepNumber, toolName: step.toolName }, prismaClient);
                 return { kind: "completed" };
             } catch (error) {
                 const message = safeErrorMessage(error);
@@ -508,6 +513,12 @@ function createTaskExecutionService({
                 if (persistedFailure.value.count !== 1 || persistedFailure.value.progressCount !== 1) {
                     return { kind: "lease_lost" };
                 }
+                await createTaskEvent(task.id, "step_failed", `Step ${step.stepNumber} ${retrying ? "failed and will retry" : "failed"}.`, {
+                    stepNumber: step.stepNumber,
+                    toolName: step.toolName,
+                    retrying,
+                    errorCategory: classification.category
+                }, prismaClient);
 
                 if (classification.category === "rate_limited" && retrying) {
                     return {
@@ -661,6 +672,10 @@ function createTaskExecutionService({
                 error: null
             }
         });
+
+        if (claim.count === 1) {
+            await createTaskEvent(task.id, "task_started", "Task execution started.", { workerId }, prismaClient);
+        }
 
         if (claim.count !== 1) {
             task = await readTask(taskId);
@@ -881,6 +896,7 @@ function createTaskExecutionService({
                 if (current?.status === "cancelled") return { kind: "cancelled", task: current };
                 return { kind: "in_progress", task: current };
             }
+            await createTaskEvent(taskId, "task_completed", "Task completed successfully.", undefined, prismaClient);
             return response("completed", taskId);
         } catch (error) {
             const message = safeErrorMessage(error);
