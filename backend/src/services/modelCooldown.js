@@ -42,22 +42,21 @@ function markModelFailure(model, error, cooldownDuration = COOLDOWN_DURATION) {
     });
 }
 
-function isModelInCooldown(model) {
+function getModelCooldownRemainingMs(model, now = Date.now()) {
     const providerKey = `${model.provider}:*`;
     const key = getModelKey(model);
-    const expiresAt = cooldowns.get(providerKey) || cooldowns.get(key);
-
-    if (!expiresAt) {
-        return false;
-    }
-
-    if (Date.now() >= expiresAt) {
+    const expiresAt = Math.max(cooldowns.get(providerKey) || 0, cooldowns.get(key) || 0);
+    if (!expiresAt) return 0;
+    if (now >= expiresAt) {
         cooldowns.delete(key);
         cooldowns.delete(providerKey);
-        return false;
+        return 0;
     }
+    return expiresAt - now;
+}
 
-    return true;
+function isModelInCooldown(model) {
+    return getModelCooldownRemainingMs(model) > 0;
 }
 
 function clearModelCooldown(model) {
@@ -68,5 +67,6 @@ function clearModelCooldown(model) {
 module.exports = {
     markModelFailure,
     isModelInCooldown,
+    getModelCooldownRemainingMs,
     clearModelCooldown
 };
