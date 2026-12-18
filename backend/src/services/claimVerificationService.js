@@ -41,6 +41,13 @@ function responseText(response) {
     return response?.answer?.text;
 }
 
+function assertVerifierResponseNotTruncated(response) {
+    const finishReason = response?.finishReason ?? response?.answer?.finishReason;
+    if (finishReason === "length" || finishReason === "MAX_TOKENS") {
+        throw new Error("Claim verifier response was truncated by the provider output-token limit.");
+    }
+}
+
 function estimateTokenUpperBound(value) {
     // UTF-8 bytes conservatively bound token counts for byte-level tokenizers.
     return Buffer.byteLength(value, "utf8");
@@ -317,7 +324,13 @@ async function askWithTimeout(
     messages,
     systemInstruction,
     timeoutMs,
-    { maxTokens, requiredContextTokens, responseFormat }
+    {
+        maxTokens,
+        requiredContextTokens,
+        responseFormat,
+        includeResponseMetadata,
+        excludedModelConfigurations
+    }
 ) {
     const controller = new AbortController();
     let timeout;
@@ -333,6 +346,8 @@ async function askWithTimeout(
                 maxTokens,
                 requiredContextTokens,
                 responseFormat,
+                includeResponseMetadata,
+                excludedModelConfigurations,
                 signal: controller.signal
             }),
             timedOut
@@ -362,14 +377,17 @@ async function runPass({
     sourceMap,
     timeoutMs,
     maxTokens,
-    requiredContextTokens
+    requiredContextTokens,
+    excludedModelConfigurations = []
 }) {
     let response;
     try {
         response = await askWithTimeout(ask, messages, instruction, timeoutMs, {
             maxTokens,
             requiredContextTokens,
-            responseFormat: "json_object"
+            responseFormat: "json_object",
+            includeResponseMetadata: true,
+            excludedModelConfigurations
         });
     } catch (error) {
         if (error.errorCategory || error.service) throw error;
@@ -379,6 +397,7 @@ async function runPass({
     }
 
     try {
+        assertVerifierResponseNotTruncated(response);
         return {
             results: parsePassResponse(responseText(response), claims, sourceMap),
             modelConfiguration: modelConfiguration(response)
@@ -390,8 +409,20 @@ async function runPass({
                 messages,
                 `${instruction}\n${repairInstruction(firstError)}`,
                 timeoutMs,
-                { maxTokens, requiredContextTokens, responseFormat: "json_object" }
+                {
+                    maxTokens,
+                    requiredContextTokens,
+                    responseFormat: "json_object",
+                    includeResponseMetadata: true,
+                    excludedModelConfigurations: [
+                        ...new Set([
+                            ...excludedModelConfigurations,
+                            modelConfiguration(response)
+                        ].filter(Boolean))
+                    ]
+                }
             );
+            assertVerifierResponseNotTruncated(response);
             return {
                 results: parsePassResponse(responseText(response), claims, sourceMap),
                 modelConfiguration: modelConfiguration(response)
@@ -561,7 +592,8 @@ async function verifyClaims(claims, sourceMap, {
             sourceMap,
             timeoutMs,
             maxTokens: bundle.maxTokens,
-            requiredContextTokens: bundle.requiredContextTokens
+            requiredContextTokens: bundle.requiredContextTokens,
+            excludedModelConfigurations: [primary.modelConfiguration].filter(Boolean)
         });
         for (const result of combineAssessments(primary, challenge, sourceMap, bundle.claims)) {
             const originalClaimId = originalClaimIds.get(result.claimId) || result.claimId;

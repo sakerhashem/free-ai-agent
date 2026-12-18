@@ -2,7 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
     runModelFallback,
-    modelMeetsContextRequirement
+    modelMeetsContextRequirement,
+    modelConfigurationKey,
+    filterExcludedModelConfigurations
 } = require("../../src/services/aiAgent");
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -63,4 +65,16 @@ test("all models in cooldown return a transient retry delay instead of a permane
     assert.equal(result.model, null);
     assert.equal(result.errors.length, 0);
     assert.equal(result.cooldownRetryAfterMs, 12000);
+});
+
+test("excludes previously used model configurations when selecting an alternate verifier", () => {
+    const models = [
+        { provider: "Groq", id: "model-a" },
+        { provider: "Gemini", id: "models/model-b" }
+    ];
+    const excluded = [modelConfigurationKey("groq", "MODEL-A")];
+    assert.deepEqual(
+        filterExcludedModelConfigurations(models, excluded),
+        [models[1]]
+    );
 });

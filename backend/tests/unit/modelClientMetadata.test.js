@@ -21,3 +21,32 @@ test("report requests can receive finish metadata while default model responses 
         else process.env.GROQ_API_KEY = originalKey;
     }
 });
+
+test("sends provider-enforced JSON mode and returns finish metadata for verifier requests", async () => {
+    const originalPost = axios.post;
+    const originalKey = process.env.GROQ_API_KEY;
+    process.env.GROQ_API_KEY = "unit-test-placeholder";
+    const jsonText = JSON.stringify({ claims: [] });
+    let requestBody;
+    axios.post = async (_url, body) => {
+        requestBody = body;
+        return { data: { choices: [{ finish_reason: "stop", message: { content: jsonText } }] } };
+    };
+    try {
+        const answer = await sendToModel(
+            { provider: "Groq", id: "json-mode-test-model" },
+            [{ role: "user", content: "Return a JSON object." }],
+            {
+                responseFormat: "json_object",
+                includeResponseMetadata: true,
+                maxTokens: 2048
+            }
+        );
+        assert.deepEqual(requestBody.response_format, { type: "json_object" });
+        assert.deepEqual(answer, { text: jsonText, finishReason: "stop" });
+    } finally {
+        axios.post = originalPost;
+        if (originalKey === undefined) delete process.env.GROQ_API_KEY;
+        else process.env.GROQ_API_KEY = originalKey;
+    }
+});

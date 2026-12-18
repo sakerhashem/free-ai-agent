@@ -10,6 +10,22 @@ const { logger } = require("./logger");
 const validateAgentMessages = require("./validateAgentMessages");
 const { getHttpStatus, getRetryAfterMs, classifyExternalError } = require("./retryPolicy");
 
+function modelConfigurationKey(provider, modelId) {
+    if (typeof provider !== "string" || typeof modelId !== "string") return null;
+    return `${provider.trim().toLowerCase()}\u0000${modelId.trim().toLowerCase()}`;
+}
+
+function filterExcludedModelConfigurations(models, excludedConfigurations = []) {
+    const excluded = new Set(
+        Array.isArray(excludedConfigurations)
+            ? excludedConfigurations.filter(value => typeof value === "string")
+            : []
+    );
+    return models.filter(model =>
+        !excluded.has(modelConfigurationKey(model.provider, model.id))
+    );
+}
+
 function modelMeetsContextRequirement(model, requiredContextTokens) {
     if (requiredContextTokens === undefined) return true;
     if (!Number.isSafeInteger(requiredContextTokens) || requiredContextTokens <= 0) return false;
@@ -99,10 +115,13 @@ async function askAgent(messages, modelOptions = {}) {
     }
 
     const hasContextRequirement = modelOptions.requiredContextTokens !== undefined;
-    const availableModels = models.filter(model =>
-        model.available === true &&
-        model.pricingStatus === "free" &&
-        modelMeetsContextRequirement(model, modelOptions.requiredContextTokens)
+    const availableModels = filterExcludedModelConfigurations(
+        models.filter(model =>
+            model.available === true &&
+            model.pricingStatus === "free" &&
+            modelMeetsContextRequirement(model, modelOptions.requiredContextTokens)
+        ),
+        modelOptions.excludedModelConfigurations
     );
 
     const taskType = classifyTask(messages);
@@ -130,6 +149,14 @@ async function askAgent(messages, modelOptions = {}) {
     logger.debug("Model selection completed", { selectionStats });
 
     if (sortedModels.length === 0) {
+        if (Array.isArray(modelOptions.excludedModelConfigurations) &&
+            modelOptions.excludedModelConfigurations.length > 0) {
+            const error = new Error("No alternate free model is currently available for claim verification.");
+            error.errorCategory = "transient";
+            error.service = "claim_verification_alternate_model";
+            error.retryAfterMs = 30000;
+            throw error;
+        }
         if (hasContextRequirement) {
             const error = new Error("No available free model has enough context for complete claim verification.");
             error.errorCategory = "permanent";
@@ -167,3 +194,5 @@ async function askAgent(messages, modelOptions = {}) {
 module.exports = askAgent;
 module.exports.runModelFallback = runModelFallback;
 module.exports.modelMeetsContextRequirement = modelMeetsContextRequirement;
+module.exports.modelConfigurationKey = modelConfigurationKey;
+module.exports.filterExcludedModelConfigurations = filterExcludedModelConfigurations;
