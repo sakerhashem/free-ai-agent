@@ -399,6 +399,69 @@ async function approveAgentTask(id) {
     });
 }
 
+async function requireAgentTaskStepApproval(taskId, stepNumber) {
+    if (!Number.isInteger(stepNumber) || stepNumber < 1) throw new TypeError("Step number must be a positive integer.");
+    return prismaClient.$transaction(async transaction => {
+        const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
+        if (!task) return { kind: "not_found" };
+        if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
+        const editableStatuses = ["planned", "awaiting_approval", "execution_failed"];
+        if (!editableStatuses.includes(task.status)) return { kind: "not_editable", task: sanitizeTaskAttachments(task) };
+        // Touch the task row conditionally inside this transaction. This serializes
+        // approval changes against a worker claiming the same task.
+        const ownershipGuard = await transaction.agentTask.updateMany({
+            where: { id: taskId, status: { in: editableStatuses }, OR: [{ workerId: null }, { leaseExpiresAt: null }, { leaseExpiresAt: { lte: now() } }] },
+            data: { updatedAt: now() }
+        });
+        if (ownershipGuard.count !== 1) return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
+        const step = (task.steps || []).find(item => item.stepNumber === stepNumber);
+        if (!step) return { kind: "step_not_found", task: sanitizeTaskAttachments(task) };
+        if (step.requiresApproval && step.approvalStatus === "pending") return { kind: "already_required", task: sanitizeTaskAttachments(task) };
+        if (!["pending", "retrying", "awaiting_approval"].includes(step.status)) return { kind: "step_not_editable", task: sanitizeTaskAttachments(task) };
+        const updated = await transaction.agentTaskStep.updateMany({
+            where: { id: step.id, taskId, status: { in: ["pending", "retrying", "awaiting_approval"] } },
+            data: { requiresApproval: true, approvalStatus: "pending" }
+        });
+        if (updated.count !== 1) return { kind: "step_not_editable", task: sanitizeTaskAttachments(task) };
+        return { kind: "required", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } })) };
+    });
+}
+
+async function approveAgentTaskStep(taskId, stepNumber) {
+    if (!Number.isInteger(stepNumber) || stepNumber < 1) throw new TypeError("Step number must be a positive integer.");
+    return prismaClient.$transaction(async transaction => {
+        const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
+        if (!task) return { kind: "not_found" };
+        if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
+        const editableStatuses = ["planned", "awaiting_approval", "execution_failed"];
+        if (!editableStatuses.includes(task.status)) return { kind: "step_not_awaiting_approval", task: sanitizeTaskAttachments(task) };
+        // Serialize the approval transition against worker task-lease acquisition.
+        const ownershipGuard = await transaction.agentTask.updateMany({
+            where: { id: taskId, status: { in: editableStatuses }, OR: [{ workerId: null }, { leaseExpiresAt: null }, { leaseExpiresAt: { lte: now() } }] },
+            data: { updatedAt: now() }
+        });
+        if (ownershipGuard.count !== 1) return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
+        const step = (task.steps || []).find(item => item.stepNumber === stepNumber);
+        if (!step) return { kind: "step_not_found", task: sanitizeTaskAttachments(task) };
+        if (!step.requiresApproval) return { kind: "not_required", task: sanitizeTaskAttachments(task) };
+        if (step.approvalStatus === "approved") return { kind: "already_approved", task: sanitizeTaskAttachments(task) };
+        if (!["pending", "retrying", "awaiting_approval"].includes(step.status)) return { kind: "step_not_awaiting_approval", task: sanitizeTaskAttachments(task) };
+        const updated = await transaction.agentTaskStep.updateMany({
+            where: { id: step.id, taskId, requiresApproval: true, approvalStatus: "pending", status: { in: ["pending", "retrying", "awaiting_approval"] } },
+            data: { approvalStatus: "approved", status: step.status === "awaiting_approval" ? "pending" : step.status }
+        });
+        if (updated.count !== 1) return { kind: "step_not_awaiting_approval", task: sanitizeTaskAttachments(task) };
+        const remaining = await transaction.agentTaskStep.count({
+            where: { taskId, requiresApproval: true, approvalStatus: { not: "approved" }, status: { not: "completed" } }
+        });
+        const taskGateApproved = !task.requiresApproval || task.approvalStatus === "approved";
+        if (remaining === 0 && taskGateApproved && task.status === "awaiting_approval") {
+            await transaction.agentTask.updateMany({ where: { id: taskId, status: "awaiting_approval" }, data: { status: "planned", nextRunAt: now(), workerId: null, leaseExpiresAt: null } });
+        }
+        return { kind: "approved", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } })) };
+    });
+}
+
 async function deleteAgentTask(id) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({
@@ -459,6 +522,8 @@ return {
     retryAgentTask,
     updateAgentTask,
     approveAgentTask,
+    requireAgentTaskStepApproval,
+    approveAgentTaskStep,
     deleteAgentTask
 };
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, planTask, executeTask, approveTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
+import { createTask, getTask, getTasks, planTask, executeTask, approveTask, requireStepApproval, approveTaskStep, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { buildTaskReportMarkdown, getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 import { getProjects, getProject } from "../services/projectService";
@@ -358,6 +358,22 @@ function Tasks() {
         setActionLoading(true);
         try {
             const updated = await approveTask(displayedTask.id);
+            setSelectedTask(updated);
+            setTasks(current => current.map(task => task.id === updated.id ? updated : task));
+            await refreshSelectedTask(updated.id);
+        } catch (approvalError) {
+            setActionError(approvalError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
+    async function updateTaskAfterStepApproval(action, stepNumber) {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const updated = await action(displayedTask.id, stepNumber);
             setSelectedTask(updated);
             setTasks(current => current.map(task => task.id === updated.id ? updated : task));
             await refreshSelectedTask(updated.id);
@@ -817,6 +833,17 @@ function Tasks() {
                                                     </p>
                                                 )}
                                                 <p className="task-step-attempts">Attempts {step.attempts ?? 0}/{step.maxAttempts ?? 3}</p>
+                                                {step.requiresApproval && <p className="task-step-dependencies">Human approval: {step.approvalStatus === "approved" ? "Approved" : "Required"}</p>}
+                                                {!["running", "completed", "failed", "cancelled"].includes(step.status) && !step.requiresApproval && ["planned", "awaiting_approval", "execution_failed"].includes(displayedTask.status) && (
+                                                    <button className="task-action-button" type="button" onClick={() => updateTaskAfterStepApproval(requireStepApproval, step.stepNumber)} disabled={actionLoading}>
+                                                        Require approval for this step
+                                                    </button>
+                                                )}
+                                                {step.requiresApproval && step.approvalStatus !== "approved" && ["pending", "retrying", "awaiting_approval"].includes(step.status) && (
+                                                    <button className="task-action-button task-action-execute" type="button" onClick={() => updateTaskAfterStepApproval(approveTaskStep, step.stepNumber)} disabled={actionLoading}>
+                                                        {actionLoading ? "Approving…" : "Approve step"}
+                                                    </button>
+                                                )}
                                                 {step.error && <p className="task-error-inline">{step.error}</p>}
                                                 {step.output != null && (
                                                     <details className="task-output-block">

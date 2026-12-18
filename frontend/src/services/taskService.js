@@ -112,6 +112,26 @@ export async function approveTask(id) {
     return data.task;
 }
 
+export async function requireStepApproval(taskId, stepNumber) {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(taskId)}/steps/${encodeURIComponent(stepNumber)}/require-approval`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+    });
+    const data = await readTaskAction(response, "Failed to require step approval.");
+    if (!data.success) throw new Error(data.message || "Could not require step approval.");
+    return data.task;
+}
+
+export async function approveTaskStep(taskId, stepNumber) {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(taskId)}/steps/${encodeURIComponent(stepNumber)}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+    });
+    const data = await readTaskAction(response, "Failed to approve task step.");
+    if (!data.success) throw new Error(data.message || "Step approval failed.");
+    return data.task;
+}
+
 export async function retryTask(id) {
     const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/retry`, {
         method: "POST",
