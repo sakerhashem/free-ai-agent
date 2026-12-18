@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, planTask, executeTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
+import { createTask, getTask, getTasks, planTask, executeTask, approveTask, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { buildTaskReportMarkdown, getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 import { getProjects, getProject } from "../services/projectService";
 
-const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed"]);
+const ACTIVE_STATUSES = new Set(["queued", "planning", "planned", "running", "execution_failed", "planning_failed", "awaiting_approval"]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
 function displayStatus(status = "unknown") {
@@ -133,6 +133,7 @@ function Tasks() {
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [priority, setPriority] = useState("0");
     const [autoRun, setAutoRun] = useState(false);
+    const [requiresApproval, setRequiresApproval] = useState(false);
     const [projects, setProjects] = useState([]);
     const [projectId, setProjectId] = useState("");
     const [projectDocuments, setProjectDocuments] = useState([]);
@@ -150,6 +151,7 @@ function Tasks() {
     const [editPriority, setEditPriority] = useState("0");
     const [editProjectId, setEditProjectId] = useState("");
     const [editAutoRun, setEditAutoRun] = useState(false);
+    const [editRequiresApproval, setEditRequiresApproval] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
     const [actionError, setActionError] = useState("");
 
@@ -279,7 +281,8 @@ function Tasks() {
                 description: description.trim(),
                 priority: Number(priority),
                 projectId: projectId || null,
-                autoRun
+                autoRun,
+                requiresApproval
             });
             if (selectedProjectDocumentIds.length > 0) {
                 createdTask = await attachProjectDocuments(task.id, selectedProjectDocumentIds);
@@ -301,6 +304,7 @@ function Tasks() {
             setDescription("");
             setPriority("0");
             setAutoRun(false);
+            setRequiresApproval(false);
             setProjectId("");
             setSelectedProjectDocumentIds([]);
             setProjectDocuments([]);
@@ -350,6 +354,22 @@ function Tasks() {
         }
     }
 
+    async function handleApprove() {
+        if (!displayedTask) return;
+        setActionError("");
+        setActionLoading(true);
+        try {
+            const updated = await approveTask(displayedTask.id);
+            setSelectedTask(updated);
+            setTasks(current => current.map(task => task.id === updated.id ? updated : task));
+            await refreshSelectedTask(updated.id);
+        } catch (approvalError) {
+            setActionError(approvalError.message);
+        } finally {
+            setActionLoading(false);
+        }
+    }
+
     async function handleRetry() {
         if (!displayedTask) return;
         setActionError("");
@@ -376,6 +396,7 @@ function Tasks() {
                 description: editDescription.trim(),
                 priority: Number(editPriority),
                 autoRun: editAutoRun,
+                requiresApproval: editRequiresApproval,
                 ...(projects.length > 0 ? { projectId: editProjectId || null } : {})
             });
             setSelectedTask(updated);
@@ -386,6 +407,7 @@ function Tasks() {
             setEditPriority("0");
             setEditProjectId("");
             setEditAutoRun(false);
+            setEditRequiresApproval(false);
             await refreshSelectedTask(updated.id);
         } catch (updateError) {
             setActionError(updateError.message);
@@ -434,6 +456,7 @@ function Tasks() {
         setEditPriority(String(task.priority ?? 0));
         setEditProjectId(task.project?.id || task.projectId || "");
         setEditAutoRun(task.autoRun === true);
+        setEditRequiresApproval(task.requiresApproval === true);
         setEditOpen(true);
     }
 
@@ -651,6 +674,7 @@ function Tasks() {
                                 <div className="task-metadata">
                                     <span>Priority <strong>{displayedTask.priority ?? 0}</strong></span>
                                     <span>Automatic execution <strong>{displayedTask.autoRun ? "Enabled" : "Off"}</strong></span>
+                                    <span>Human approval <strong>{displayedTask.requiresApproval ? (displayedTask.approvalStatus === "approved" ? "Approved" : "Required") : "Not required"}</strong></span>
                                     <span>Attempts <strong>{displayedTask.attempts ?? 0}/{displayedTask.maxAttempts ?? 3}</strong></span>
                                     <span>Created <strong>{formatDate(displayedTask.createdAt)}</strong></span>
                                     <span>Updated <strong>{formatDate(displayedTask.updatedAt)}</strong></span>
@@ -664,6 +688,11 @@ function Tasks() {
                                             </button>
                                         )}
                                         {displayedTask.status === "planning" && <span className="task-action-note">The agent is creating a plan…</span>}
+                                        {displayedTask.status === "awaiting_approval" && displayedTask.requiresApproval && displayedTask.approvalStatus !== "approved" && (
+                                            <button className="task-action-button task-action-execute" type="button" onClick={handleApprove} disabled={actionLoading}>
+                                                {actionLoading ? "Approving…" : "Approve task"}
+                                            </button>
+                                        )}
                                         {displayedTask.status === "planned" && (
                                             <button className="task-action-button task-action-execute" type="button" onClick={handleExecute} disabled={actionLoading}>
                                                 {actionLoading ? "Starting…" : "Start execution"}
@@ -919,6 +948,11 @@ function Tasks() {
                             Automatically run this task when the cloud worker is enabled
                         </label>
                         <p className="task-form-note">Automatic execution is opt-in. The worker only processes tasks with this setting enabled; creating a task never starts execution immediately.</p>
+                        <label className="task-auto-run-option">
+                            <input type="checkbox" checked={requiresApproval} onChange={event => setRequiresApproval(event.target.checked)} />
+                            Require my approval after the plan is created
+                        </label>
+                        <p className="task-form-note">The agent will prepare its plan but cannot execute it until you approve it. Approval does not start the worker; automatic execution remains separately opt-in.</p>
                         {formError && <p className="error-message" role="alert">{formError}</p>}
                         <button className="task-submit-button" type="submit" disabled={saving}>
                             {saving ? "Creating…" : "Create task"}
@@ -968,6 +1002,11 @@ function Tasks() {
                         <label className="task-auto-run-option">
                             <input type="checkbox" checked={editAutoRun} onChange={event => setEditAutoRun(event.target.checked)} />
                             Automatically run this task when the cloud worker is enabled
+                        </label>
+
+                        <label className="task-auto-run-option">
+                            <input type="checkbox" checked={editRequiresApproval} onChange={event => setEditRequiresApproval(event.target.checked)} />
+                            Require my approval before execution
                         </label>
 
                         <label htmlFor="edit-priority">Prioriteit (0-10)</label>
