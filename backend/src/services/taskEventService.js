@@ -32,18 +32,18 @@ async function createTaskEvent(taskId, type, message, metadata, client = prisma)
     if (typeof message !== "string" || !message.trim() || message.length > 240) {
         throw new TypeError("Task event message must contain 1 to 240 characters.");
     }
-    if (!client.agentTaskEvent || typeof client.agentTaskEvent.create !== "function") return null;
+    if (!client?.agentTaskEvent || typeof client.agentTaskEvent.create !== "function") return null;
+    const eventMetadata = metadata === undefined || metadata === null ? undefined : cleanMetadata(metadata);
     try {
         return await client.agentTaskEvent.create({
             data: {
                 taskId,
                 type,
                 message: message.trim(),
-                ...(metadata === undefined || metadata === null ? {} : { metadata: cleanMetadata(metadata) })
+                ...(eventMetadata === undefined ? {} : { metadata: eventMetadata })
             }
         });
     } catch (error) {
-        // Activity logging must never block task creation, planning, approval, or execution.
         logger.warn("Task activity event could not be persisted", {
             taskId,
             eventType: type,
