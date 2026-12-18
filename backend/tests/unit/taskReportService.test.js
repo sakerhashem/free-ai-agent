@@ -24,6 +24,9 @@ const {
     validateAllClaims,
     validateNarrativeEvidence,
     collectSearchSourceUrls,
+    collectExtractedSourceUrls,
+    selectEvidenceSources,
+    collectEvidenceSourceUrls,
     buildClaimEvidenceSnapshot,
     validateVerificationResults
 } = require("../../src/services/taskReportService");
@@ -2112,4 +2115,67 @@ test("passes source evidence to both report generation and repair", async () => 
             /Retrieved insulation source content/
         );
     }
+});
+
+test("includes extracted webpage URLs in report source selection and provenance", () => {
+    const url = "https://example.test/extracted-research";
+    const steps = [{
+        stepNumber: 1,
+        title: "Extract official policy page",
+        description: "Read the official policy page",
+        toolName: "web_extract",
+        output: {
+            url,
+            title: "Official policy",
+            content: "The official policy explains the terms and conditions in detail."
+        }
+    }];
+
+    const selection = selectEvidenceSources(steps);
+    assert.equal(selection.sources.length, 1);
+    assert.equal(selection.sources[0].url, url);
+    assert.equal(collectExtractedSourceUrls(steps).has(url), true);
+
+    const evidence = [{
+        url,
+        requestedUrl: url,
+        redirectChain: [url],
+        status: "retrieved",
+        qualityStatus: "relevant",
+        textTruncated: false,
+        text: "The official policy explains the terms and conditions in detail."
+    }];
+    assert.equal(collectEvidenceSourceUrls(steps, evidence).has(url), true);
+    assert.doesNotThrow(() => validateReportSources({
+        summary: `The official policy is available at ${url}.`,
+        findings: [],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: []
+    }, steps, evidence));
+});
+
+test("does not accept an extracted page as evidence unless it was retrieved", () => {
+    const url = "https://example.test/extracted-only";
+    const steps = [{
+        stepNumber: 1,
+        toolName: "web_extract",
+        output: { url, title: "Extracted page", content: "Unverified extracted content." }
+    }];
+    const unavailableEvidence = [{
+        url,
+        requestedUrl: url,
+        redirectChain: [url],
+        status: "unavailable",
+        qualityStatus: "unavailable",
+        textTruncated: false
+    }];
+    assert.equal(collectEvidenceSourceUrls(steps, unavailableEvidence).has(url), false);
+    assert.throws(() => validateReportSources({
+        summary: `Unsupported source: ${url}`,
+        findings: [],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: []
+    }, steps, unavailableEvidence));
 });
