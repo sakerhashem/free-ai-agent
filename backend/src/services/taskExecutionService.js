@@ -422,7 +422,7 @@ function createTaskExecutionService({
             if (!fencedClaim.owned) return { kind: "lease_lost" };
             const claim = fencedClaim.value;
             if (claim.count === 1) {
-                await createTaskEvent(task.id, "step_started", `Step ${step.stepNumber} started.`, { stepNumber: step.stepNumber, toolName: step.toolName });
+                await createTaskEvent(task.id, "step_started", `Step ${step.stepNumber} started.`, { stepNumber: step.stepNumber, toolName: step.toolName }, prismaClient);
             }
 
             if (claim.count !== 1) {
