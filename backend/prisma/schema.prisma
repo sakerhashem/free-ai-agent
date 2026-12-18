@@ -120,6 +120,7 @@ model AgentTask {
   updatedAt       DateTime        @updatedAt
 
   steps           AgentTaskStep[]
+  events          AgentTaskEvent[]
   projectId       String?
   project         AgentProject?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
@@ -128,6 +129,19 @@ model AgentTask {
   @@index([status, priority, createdAt])
   @@index([status, nextRunAt])
   @@index([workerId, leaseExpiresAt])
+}
+
+model AgentTaskEvent {
+  id        String    @id @default(uuid())
+  taskId    String
+  type      String
+  message   String
+  metadata  Json?
+  createdAt DateTime  @default(now())
+
+  task      AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
 }
 
 model AgentTaskStep {
