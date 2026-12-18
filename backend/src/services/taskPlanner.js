@@ -90,6 +90,12 @@ function parsePlanResponse(response) {
     });
 }
 
+function buildProjectMemoryContext(project) {
+    const memories = Array.isArray(project?.memories) ? project.memories.slice(0, 30) : [];
+    if (!memories.length) return "No saved project memory.";
+    return memories.map(memory => `[${memory.type || "note"}] ${String(memory.content || "").slice(0, 1200)}`).join("\\n").slice(0, 8000);
+}
+
 function createTaskPlanner({
     prismaClient = prisma,
     generatePlan = async (task, { correction, taskClassification } = {}) => askAgent(
@@ -108,7 +114,7 @@ function createTaskPlanner({
 
         const currentTask = await prismaClient.agentTask.findUnique({
             where: { id: task.id },
-            include: { steps: true }
+            include: { steps: true, project: { include: { memories: { orderBy: { createdAt: "desc" }, take: 30 } } } }
         });
 
         if (!currentTask) return { kind: "not_found" };
@@ -309,5 +315,6 @@ const defaultPlanner = createTaskPlanner();
 module.exports = defaultPlanner.planTask;
 module.exports.createTaskPlanner = createTaskPlanner;
 module.exports.parsePlanResponse = parsePlanResponse;
+module.exports.buildProjectMemoryContext = buildProjectMemoryContext;
 module.exports.PLANNER_SYSTEM_INSTRUCTION = PLANNER_SYSTEM_INSTRUCTION;
 module.exports.ALLOWED_TOOL_NAMES = ALLOWED_TOOL_NAMES;
