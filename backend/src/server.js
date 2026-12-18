@@ -31,7 +31,7 @@ const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgen
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
-const { createProject, listProjects, getProject, updateProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
+const { createProject, listProjects, getProject, updateProject, deleteProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
 const { createProjectAccessMiddleware } = require("./middleware/projectAccess");
 
 require("dotenv").config();
@@ -761,6 +761,17 @@ app.patch("/api/projects/:id", operationLimiter, requireProjectAccess, async (re
         if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
         logger.error("Failed to update project", { errorName: typeof error?.name === "string" ? error.name : "Error" });
         return res.status(500).json({ success: false, message: "Failed to update project." });
+    }
+});
+
+app.delete("/api/projects/:id", operationLimiter, requireProjectAccess, async (req, res) => {
+    try {
+        const result = await deleteProject(req.params.id);
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project not found." });
+        return res.json({ success: true, message: "Project deleted. Linked tasks were detached." });
+    } catch (error) {
+        logger.error("Failed to delete project", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to delete project." });
     }
 });
 
