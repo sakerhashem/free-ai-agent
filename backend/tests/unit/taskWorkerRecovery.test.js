@@ -118,3 +118,45 @@ test("permanent execution errors fail immediately without scheduling another ret
     assert.equal(task.nextRunAt.getTime(), 0);
     await worker.stop();
 });
+
+
+test("worker preserves a longer retry time persisted by report generation", async () => {
+    const persistedRetryAt = new Date(Date.now() + 15000);
+    const task = makeTask({
+        status: "planned",
+        error: null,
+        nextRunAt: new Date(0)
+    });
+    const db = makeDatabase(task);
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "preserve-report-retry-worker",
+        loggerInstance: silentLogger,
+        executeTask: async () => {
+            task.status = "execution_failed";
+            task.workerId = null;
+            task.leaseExpiresAt = null;
+            task.error = "Temporary claim verification outage.";
+            task.nextRunAt = persistedRetryAt;
+            const error = new Error(task.error);
+            error.errorCategory = "transient";
+            error.service = "claim_verification";
+            throw error;
+        },
+        config: {
+            pollingIntervalMs: 5000,
+            concurrency: 1,
+            leaseDurationMs: 120000,
+            shutdownTimeoutMs: 1000,
+            retryBackoffBaseMs: 500,
+            retryBackoffMaxMs: 300000,
+            candidateBatchSize: 10
+        }
+    });
+
+    assert.equal(await worker.pollOnce(), 1);
+    assert.equal(task.status, "execution_failed");
+    assert.equal(task.nextRunAt.getTime(), persistedRetryAt.getTime(),
+        "generic worker backoff must not shorten the report service's persisted deferral");
+    await worker.stop();
+});

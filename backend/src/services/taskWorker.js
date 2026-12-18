@@ -294,7 +294,17 @@ function createTaskWorker({
                 maxDelayMs: config.retryBackoffMaxMs,
                 random
             });
-            const retryAt = new Date(now().getTime() + backoffMs);
+            const calculatedRetryAt = new Date(now().getTime() + backoffMs);
+            // The execution service may already have persisted a longer deferral
+            // (for example a verifier outage or provider Retry-After). Never let
+            // the worker's generic backoff shorten that durable retry schedule.
+            const persistedRetryAt = task.nextRunAt instanceof Date
+                ? task.nextRunAt
+                : new Date(task.nextRunAt || 0);
+            const retryAt = persistedRetryAt > calculatedRetryAt
+                ? persistedRetryAt
+                : calculatedRetryAt;
+            const effectiveRetryDelayMs = Math.max(0, retryAt.getTime() - now().getTime());
             await prismaClient.agentTask.updateMany({
                 where,
                 data: { nextRunAt: retryAt }
@@ -305,7 +315,7 @@ function createTaskWorker({
                 httpStatus: error?.httpStatus || error?.status || null,
                 errorCategory: error?.errorCategory || "transient",
                 retryAfterMs,
-                retryDelayMs: backoffMs,
+                retryDelayMs: effectiveRetryDelayMs,
                 retryAt: retryAt.toISOString(),
                 error: String(error?.error || error?.message || "Task failed.").slice(0, 1000)
             });
