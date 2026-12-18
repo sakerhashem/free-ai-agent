@@ -6,7 +6,7 @@ const { createWorker } = require("tesseract.js");
 const MAX_UPLOAD_BYTES = 500 * 1024;
 const MAX_EXTRACTED_CHARS = 20000;
 const MAX_IMAGE_DIMENSION = 8000;
-const MAX_IMAGE_PIXELS = 40_000_000;
+const MAX_IMAGE_PIXELS = 20_000_000;
 const TEXT_EXTENSIONS = new Set([".txt", ".md", ".csv", ".json"]);
 const IMAGE_MIME_TYPES = Object.freeze({
     ".jpg": "image/jpeg",
@@ -111,7 +111,7 @@ function validateImageSignature(buffer, extension) {
         throw new TypeError("Image dimensions are invalid or the image is damaged.");
     }
     if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > MAX_IMAGE_PIXELS) {
-        throw new TypeError("Image dimensions exceed the supported limit of 8,000 pixels per side or 40 megapixels.");
+        throw new TypeError("Image dimensions exceed the supported limit of 8,000 pixels per side or 20 megapixels.");
     }
     return dimensions;
 }
