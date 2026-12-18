@@ -280,7 +280,7 @@ function createTaskPlanner({
                     include: { steps: { orderBy: { stepNumber: "asc" } } }
                 });
             });
-            await createTaskEvent(currentTask.id, "task_planned", `Task plan created with ${steps.length} steps.`, { stepCount: steps.length }, prisma);
+            await createTaskEvent(currentTask.id, "task_planned", `Task plan created with ${steps.length} steps.`, { stepCount: steps.length }, prismaClient);
 
             loggerInstance.info("Agent task planned", {
                 taskId: currentTask.id,
