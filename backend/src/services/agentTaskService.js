@@ -404,9 +404,15 @@ async function requireAgentTaskStepApproval(taskId, stepNumber) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
-        const hasActiveLease = task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > now();
-        if (hasActiveLease || task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
-        if (!["planned", "awaiting_approval", "execution_failed"].includes(task.status)) return { kind: "not_editable", task: sanitizeTaskAttachments(task) };
+        const editableStatuses = ["planned", "awaiting_approval", "execution_failed"];
+        if (!editableStatuses.includes(task.status)) return { kind: "not_editable", task: sanitizeTaskAttachments(task) };
+        // Touch the task row conditionally inside this transaction. This serializes
+        // approval changes against a worker claiming the same task.
+        const ownershipGuard = await transaction.agentTask.updateMany({
+            where: { id: taskId, status: { in: editableStatuses }, OR: [{ workerId: null }, { leaseExpiresAt: null }, { leaseExpiresAt: { lte: now() } }] },
+            data: { updatedAt: now() }
+        });
+        if (ownershipGuard.count !== 1) return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
         const step = (task.steps || []).find(item => item.stepNumber === stepNumber);
         if (!step) return { kind: "step_not_found", task: sanitizeTaskAttachments(task) };
         if (step.requiresApproval && step.approvalStatus === "pending") return { kind: "already_required", task: sanitizeTaskAttachments(task) };
@@ -425,8 +431,14 @@ async function approveAgentTaskStep(taskId, stepNumber) {
     return prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
-        const hasActiveLease = task.workerId && task.leaseExpiresAt && task.leaseExpiresAt > now();
-        if (hasActiveLease || task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
+        const editableStatuses = ["planned", "awaiting_approval", "execution_failed"];
+        if (!editableStatuses.includes(task.status)) return { kind: "step_not_awaiting_approval", task: sanitizeTaskAttachments(task) };
+        // Serialize the approval transition against worker task-lease acquisition.
+        const ownershipGuard = await transaction.agentTask.updateMany({
+            where: { id: taskId, status: { in: editableStatuses }, OR: [{ workerId: null }, { leaseExpiresAt: null }, { leaseExpiresAt: { lte: now() } }] },
+            data: { updatedAt: now() }
+        });
+        if (ownershipGuard.count !== 1) return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
         const step = (task.steps || []).find(item => item.stepNumber === stepNumber);
         if (!step) return { kind: "step_not_found", task: sanitizeTaskAttachments(task) };
         if (!step.requiresApproval) return { kind: "not_required", task: sanitizeTaskAttachments(task) };
