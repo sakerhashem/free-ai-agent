@@ -59,6 +59,13 @@ function createProjectService({ prismaClient = prisma } = {}) {
         return { kind: "updated", project };
     }
 
+    async function deleteProject(id) {
+        const existing = await prismaClient.agentProject.findUnique({ where: { id } });
+        if (!existing) return { kind: "not_found" };
+        await prismaClient.agentProject.delete({ where: { id } });
+        return { kind: "deleted" };
+    }
+
     async function addProjectMemory(projectId, { type = "note", content } = {}) {
         if (!MEMORY_TYPES.has(type)) throw new TypeError("Memory type must be fact, preference, decision, constraint, or note.");
         const cleanContent = cleanText(content, "Memory content", 4000);
@@ -80,7 +87,7 @@ function createProjectService({ prismaClient = prisma } = {}) {
         return { kind: "deleted" };
     }
 
-    return { createProject, listProjects, getProject, updateProject, addProjectMemory, deleteProjectMemory };
+    return { createProject, listProjects, getProject, updateProject, deleteProject, addProjectMemory, deleteProjectMemory };
 }
 
 const defaultService = createProjectService();
