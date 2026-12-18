@@ -132,6 +132,7 @@ function Tasks() {
     const [description, setDescription] = useState("");
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [priority, setPriority] = useState("0");
+    const [autoRun, setAutoRun] = useState(false);
     const [projects, setProjects] = useState([]);
     const [projectId, setProjectId] = useState("");
     const [projectDocuments, setProjectDocuments] = useState([]);
@@ -148,6 +149,7 @@ function Tasks() {
     const [editDescription, setEditDescription] = useState("");
     const [editPriority, setEditPriority] = useState("0");
     const [editProjectId, setEditProjectId] = useState("");
+    const [editAutoRun, setEditAutoRun] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
     const [actionError, setActionError] = useState("");
 
@@ -276,7 +278,8 @@ function Tasks() {
                 title: title.trim(),
                 description: description.trim(),
                 priority: Number(priority),
-                projectId: projectId || null
+                projectId: projectId || null,
+                autoRun
             });
             if (selectedProjectDocumentIds.length > 0) {
                 createdTask = await attachProjectDocuments(task.id, selectedProjectDocumentIds);
@@ -297,6 +300,7 @@ function Tasks() {
             setTitle("");
             setDescription("");
             setPriority("0");
+            setAutoRun(false);
             setProjectId("");
             setSelectedProjectDocumentIds([]);
             setProjectDocuments([]);
@@ -371,6 +375,7 @@ function Tasks() {
                 title: editTitle.trim(),
                 description: editDescription.trim(),
                 priority: Number(editPriority),
+                autoRun: editAutoRun,
                 ...(projects.length > 0 ? { projectId: editProjectId || null } : {})
             });
             setSelectedTask(updated);
@@ -380,6 +385,7 @@ function Tasks() {
             setEditDescription("");
             setEditPriority("0");
             setEditProjectId("");
+            setEditAutoRun(false);
             await refreshSelectedTask(updated.id);
         } catch (updateError) {
             setActionError(updateError.message);
@@ -427,6 +433,7 @@ function Tasks() {
         setEditDescription(task.description);
         setEditPriority(String(task.priority ?? 0));
         setEditProjectId(task.project?.id || task.projectId || "");
+        setEditAutoRun(task.autoRun === true);
         setEditOpen(true);
     }
 
@@ -643,6 +650,7 @@ function Tasks() {
                                 )}
                                 <div className="task-metadata">
                                     <span>Priority <strong>{displayedTask.priority ?? 0}</strong></span>
+                                    <span>Automatic execution <strong>{displayedTask.autoRun ? "Enabled" : "Off"}</strong></span>
                                     <span>Attempts <strong>{displayedTask.attempts ?? 0}/{displayedTask.maxAttempts ?? 3}</strong></span>
                                     <span>Created <strong>{formatDate(displayedTask.createdAt)}</strong></span>
                                     <span>Updated <strong>{formatDate(displayedTask.updatedAt)}</strong></span>
@@ -906,6 +914,11 @@ function Tasks() {
                             ))}
                         </select>
 
+                        <label className="task-auto-run-option">
+                            <input type="checkbox" checked={autoRun} onChange={event => setAutoRun(event.target.checked)} />
+                            Automatically run this task when the cloud worker is enabled
+                        </label>
+                        <p className="task-form-note">Automatic execution is opt-in. The worker only processes tasks with this setting enabled; creating a task never starts execution immediately.</p>
                         {formError && <p className="error-message" role="alert">{formError}</p>}
                         <button className="task-submit-button" type="submit" disabled={saving}>
                             {saving ? "Creating…" : "Create task"}
@@ -951,6 +964,11 @@ function Tasks() {
                                 {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
                             </select>
                         </>}
+
+                        <label className="task-auto-run-option">
+                            <input type="checkbox" checked={editAutoRun} onChange={event => setEditAutoRun(event.target.checked)} />
+                            Automatically run this task when the cloud worker is enabled
+                        </label>
 
                         <label htmlFor="edit-priority">Prioriteit (0-10)</label>
                         <select id="edit-priority" value={editPriority} onChange={event => setEditPriority(event.target.value)}>
