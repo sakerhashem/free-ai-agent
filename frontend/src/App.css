@@ -1998,3 +1998,33 @@
     flex: 0 0 auto;
     margin-top: 0.2rem;
 }
+
+
+/* Autonomous worker monitoring */
+.worker-page { max-width: 1400px; margin: 0 auto; padding: 40px; }
+.worker-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 24px; }
+.worker-header h1 { margin: 0 0 8px; color: #172033; font-size: 30px; }
+.worker-header p:last-child { margin: 0; color: #64748b; font-size: 14px; }
+.worker-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.worker-panel { min-width: 0; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.worker-panel > p { color: #475569; font-size: 13px; line-height: 1.55; }
+.worker-label { display: block; margin-bottom: 8px; color: #64748b; font-size: 12px; font-weight: 650; }
+.worker-metric { display: block; color: #172033; font-size: 30px; line-height: 1.2; }
+.worker-panel small { display: block; margin-top: 7px; color: #64748b; font-size: 11px; }
+.worker-status-panel { display: flex; align-items: center; gap: 13px; }
+.worker-status-panel strong { display: block; color: #172033; font-size: 22px; }
+.worker-indicator { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; background: #94a3b8; }
+.worker-indicator.online { background: #16a34a; box-shadow: 0 0 0 4px #dcfce7; }
+.worker-indicator.offline { background: #dc2626; box-shadow: 0 0 0 4px #fee2e2; }
+.worker-section-heading h2, .worker-meta h2 { margin: 0 0 5px; color: #172033; font-size: 17px; }
+.worker-section-heading p { margin: 0; color: #64748b; font-size: 12px; }
+.worker-queue-panel { margin-bottom: 18px; }
+.worker-queue-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+.worker-queue-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
+.worker-queue-item span { color: #475569; font-size: 12px; }
+.worker-queue-item strong { color: #172033; font-size: 17px; }
+.worker-meta p { margin: 8px 0; }
+.worker-meta strong { color: #334155; }
+.worker-safety-note { margin-top: 16px !important; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+@media (max-width: 950px) { .worker-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } .worker-queue-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .worker-page { padding: 20px; } .worker-header { flex-direction: column; } .worker-header h1 { font-size: 26px; } .worker-overview { grid-template-columns: 1fr; } .worker-queue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -7,6 +7,7 @@ import { ChatProvider } from "./context/ChatContext";
 import Benchmark from "./pages/Benchmark";
 import Tasks from "./pages/Tasks";
 import Projects from "./pages/Projects";
+import Worker from "./pages/Worker";
 
 function App() {
     return (
@@ -19,6 +20,7 @@ function App() {
                         <NavLink to="/benchmark">Benchmark</NavLink>
                         <NavLink to="/tasks">Tasks</NavLink>
                         <NavLink to="/projects">Projects</NavLink>
+                        <NavLink to="/worker">Worker</NavLink>
                         <NavLink to="/chat">AI Chat</NavLink>
                     </nav>
 
@@ -28,6 +30,7 @@ function App() {
                         <Route path="/benchmark" element={<Benchmark />} />
                         <Route path="/tasks" element={<Tasks />} />
                         <Route path="/projects" element={<Projects />} />
+                        <Route path="/worker" element={<Worker />} />
                         <Route path="/chat" element={<Chat />} />
                     </Routes>
                 </div>
