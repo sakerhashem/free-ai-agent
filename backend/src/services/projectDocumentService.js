@@ -7,10 +7,10 @@ const MAX_PROJECT_DOCUMENT_BYTES = 2 * 1024 * 1024;
 
 function createProjectDocumentService({ prismaClient = prisma, extractDocument = extractTaskAttachment } = {}) {
     async function addProjectDocument(projectId, input) {
-        const extracted = await extractDocument(input);
-        const validated = validateTaskAttachment(extracted);
         const project = await prismaClient.agentProject.findUnique({ where: { id: projectId }, select: { id: true } });
         if (!project) return { kind: "not_found" };
+        const extracted = await extractDocument(input);
+        const validated = validateTaskAttachment(extracted);
         const documents = await prismaClient.agentProjectDocument.findMany({
             where: { projectId },
             select: { size: true }
