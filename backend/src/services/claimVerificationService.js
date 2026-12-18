@@ -324,7 +324,13 @@ async function askWithTimeout(
     messages,
     systemInstruction,
     timeoutMs,
-    { maxTokens, requiredContextTokens, responseFormat }
+    {
+        maxTokens,
+        requiredContextTokens,
+        responseFormat,
+        includeResponseMetadata,
+        excludedModelConfigurations
+    }
 ) {
     const controller = new AbortController();
     let timeout;
@@ -340,6 +346,8 @@ async function askWithTimeout(
                 maxTokens,
                 requiredContextTokens,
                 responseFormat,
+                includeResponseMetadata,
+                excludedModelConfigurations,
                 signal: controller.signal
             }),
             timedOut
