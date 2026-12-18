@@ -82,11 +82,21 @@ function selectEvidenceSources(stepResults, maxSources = MAX_SOURCES) {
     const candidatesByUrl = new Map();
 
     for (const [index, step] of (stepResults || []).entries()) {
-        if (step?.toolName !== "web_search") continue;
+        const isExtractedPage = step?.toolName === "web_extract";
+        if (step?.toolName !== "web_search" && !isExtractedPage) continue;
 
-        const results = Array.isArray(step.output?.results)
-            ? step.output.results
-            : [];
+        const results = isExtractedPage
+            ? (typeof step.output?.url === "string"
+                ? [{
+                    url: step.output.url,
+                    title: step.output.title || step.title || "",
+                    snippet: typeof step.output.content === "string"
+                        ? step.output.content.slice(0, 1200)
+                        : "",
+                    relevanceScore: 1
+                }]
+                : [])
+            : (Array.isArray(step.output?.results) ? step.output.results : []);
 
         const topic = getResearchTopic(step, index);
 
@@ -144,7 +154,7 @@ function selectEvidenceSources(stepResults, maxSources = MAX_SOURCES) {
                 resultContext
             );
 
-            const localRelevance = Math.max(
+            const localRelevance = isExtractedPage ? 1 : Math.max(
                 (queryRelevance * 0.75) + (topicRelevance * 0.25),
                 topicRelevance * 0.85
             );
@@ -154,7 +164,7 @@ function selectEvidenceSources(stepResults, maxSources = MAX_SOURCES) {
             const classification = classifySearchSource(parsedUrl.hostname);
             const sourcePriority = classification.sourceType === "official" ? 1 : 2;
 
-            const modelRelevance =
+            const modelRelevance = isExtractedPage ? 1 :
                 typeof result.relevanceScore === "number" &&
                 Number.isFinite(result.relevanceScore) &&
                 result.relevanceScore >= 0 &&
@@ -935,15 +945,28 @@ function normalizeSourceUrl(value) {
 
 function collectEvidenceSourceUrls(stepResults, sourceEvidence = []) {
     const usableSources = buildValidatedSourceMap(sourceEvidence);
-    const searchUrls = collectSearchSourceUrls(stepResults);
+    const researchUrls = new Set([
+        ...collectSearchSourceUrls(stepResults),
+        ...collectExtractedSourceUrls(stepResults)
+    ]);
     const urls = new Set();
 
     for (const [url, source] of usableSources) {
-        if (source.provenance.some(item => searchUrls.has(item.requestedUrl))) {
+        if (source.provenance.some(item => researchUrls.has(item.requestedUrl))) {
             urls.add(url);
         }
     }
 
+    return urls;
+}
+
+function collectExtractedSourceUrls(stepResults = []) {
+    const urls = new Set();
+    for (const step of stepResults || []) {
+        if (step.toolName !== "web_extract") continue;
+        const url = normalizeSourceUrl(step.output?.url);
+        if (url) urls.add(url);
+    }
     return urls;
 }
 
@@ -1392,6 +1415,8 @@ module.exports.collectEvidenceSourceUrls = collectEvidenceSourceUrls;
 module.exports.validateReportSources = validateReportSources;
 module.exports.collectEvidenceSources = collectEvidenceSources;
 module.exports.collectSearchSourceUrls = collectSearchSourceUrls;
+module.exports.collectExtractedSourceUrls = collectExtractedSourceUrls;
+module.exports.selectEvidenceSources = selectEvidenceSources;
 module.exports.normalizeEvidenceText = normalizeEvidenceText;
 module.exports.buildValidatedSourceMap = buildValidatedSourceMap;
 module.exports.validateClaimSourceUrls = validateClaimSourceUrls;
