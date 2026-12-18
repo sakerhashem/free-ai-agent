@@ -76,6 +76,16 @@ export async function uploadTaskAttachment(id, file) {
     return data.task;
 }
 
+export async function attachProjectDocuments(id, documentIds) {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/project-documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ documentIds })
+    });
+    const data = await readResponse(response, "Failed to attach project documents.");
+    return data.task;
+}
+
 export async function planTask(id) {
     const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/plan`, {
         method: "POST",
