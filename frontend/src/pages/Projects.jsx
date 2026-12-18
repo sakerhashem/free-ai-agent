@@ -89,7 +89,7 @@ function Projects() {
         catch (e) { setError(e.message); } finally { setBusy(false); }
     }
     async function handleLock() {
-        await lockProjects(); setAuthenticated(false); setProjects([]); setSelected(null); setSelectedId("");
+        await lockProjects(); setAuthenticated(false); setProjects([]); setSelected(null); setSelectedId(""); setPreviewDocument(null);
     }
 
     return <main className="projects-page">
@@ -110,7 +110,7 @@ function Projects() {
             <section className="tasks-panel">
                 <div className="tasks-panel-heading"><div><h2>Your projects</h2><p>{projects.length} workspaces</p></div></div>
                 {projects.length === 0 ? <p className="tasks-empty">No projects yet. Create your first workspace.</p> :
-                    <div className="project-list">{projects.map(project => <button type="button" key={project.id} className={`project-list-item ${selectedId === project.id ? "selected" : ""}`} onClick={() => { setSelectedId(project.id); getProject(project.id).then(setSelected).catch(e => setError(e.message)); }}>
+                    <div className="project-list">{projects.map(project => <button type="button" key={project.id} className={`project-list-item ${selectedId === project.id ? "selected" : ""}`} onClick={() => { setSelectedId(project.id); setPreviewDocument(null); getProject(project.id).then(setSelected).catch(e => setError(e.message)); }}>
                         <strong>{project.name}</strong><span>{project._count?.tasks || 0} tasks · {project._count?.memories || 0} memories · {project._count?.documents || 0} documents</span>
                     </button>)}</div>}
                 <form className="task-form project-create-form" onSubmit={handleCreate}>
@@ -136,7 +136,7 @@ function Projects() {
                         <button className="tasks-text-button project-delete-button" type="button" disabled={busy} onClick={() => handleRemoveMemory(item.id)}>Delete</button>
                     </article>)}{(selected.memories || []).length === 0 && <p className="tasks-empty">No saved memories yet.</p>}</div>
                     <h3>Project document library</h3>
-                    <p className="project-help">Documents are stored in this workspace and automatically supplied as reference material when planning and analysing future tasks. Maximum 500 KB per file; supported: TXT, Markdown, CSV, JSON, PDF, DOCX, XLSX, JPG, PNG and WebP.</p>
+                    <p className="project-help">The extracted text is stored in this workspace and automatically supplied as reference material when planning and analysing future tasks. Maximum 500 KB per file; supported: TXT, Markdown, CSV, JSON, PDF, DOCX, XLSX, JPG, PNG and WebP.</p>
                     <form className="task-form project-document-form" onSubmit={handleUploadDocument}>
                         <label htmlFor="project-document">Add document</label>
                         <input id="project-document" type="file" accept=".txt,.md,.csv,.json,.pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={event => setDocumentFile(event.target.files?.[0] || null)} required />
