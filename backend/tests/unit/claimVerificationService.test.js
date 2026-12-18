@@ -319,3 +319,30 @@ test("claims with no retrieved source are assigned insufficient evidence without
     assert.equal(results[0].validationStatus, "insufficient_evidence");
     assert.deepEqual(results[0].sourceAssessments, []);
 });
+
+test("reports the exact invalid source-assessment field without weakening validation", async () => {
+    const invalidResponse = {
+        answer: JSON.stringify({
+            claims: [{
+                claimId: "C1",
+                sources: [{
+                    sourceUrl,
+                    assessment: "SUPPORTED",
+                    evidenceQuotes: [quote]
+                }]
+            }]
+        })
+    };
+
+    await assert.rejects(
+        verifyClaims(claims, sourceMap, {
+            ask: async () => invalidResponse
+        }),
+        error =>
+            error.errorCategory === "permanent" &&
+            error.validationStage === "claim_verification_response" &&
+            /unsupported assessment value/.test(error.validationDetail) &&
+            /unsupported assessment value/.test(error.message)
+    );
+});
+
