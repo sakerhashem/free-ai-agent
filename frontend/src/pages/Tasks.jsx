@@ -694,19 +694,19 @@ function Tasks() {
                                     <span>Updated <strong>{formatDate(displayedTask.updatedAt)}</strong></span>
                                 </div>
                                 {Array.isArray(displayedTask.events) && displayedTask.events.length > 0 && (
-                                    <section className="task-activity" aria-label="Task activity">
+                                    <section className="task-steps-section" aria-label="Task activity">
                                         <div className="task-steps-heading">
                                             <h4>Activity history</h4>
                                             <span>{displayedTask.events.length} events</span>
                                         </div>
-                                        <ol className="task-activity-list">
+                                        <ol className="task-steps-list">
                                             {displayedTask.events.map(event => (
-                                                <li className="task-activity-item" key={event.id}>
+                                                <li className="task-step" key={event.id}>
                                                     <div>
                                                         <strong>{event.message}</strong>
-                                                        <span>{formatDate(event.createdAt)}</span>
+                                                        <span className="task-step-attempts">{formatDate(event.createdAt)}</span>
                                                     </div>
-                                                    {event.metadata && <details><summary>Details</summary><pre>{formatJson(event.metadata)}</pre></details>}
+                                                    {event.metadata && <details className="task-output-block"><summary>Event details</summary><pre>{formatJson(event.metadata)}</pre></details>}
                                                 </li>
                                             ))}
                                         </ol>
