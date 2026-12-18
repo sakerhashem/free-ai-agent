@@ -385,7 +385,7 @@ async function updateAgentTask(id, { title, description, priority, projectId, au
 }
 
 async function approveAgentTask(id) {
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id } });
         if (!task) return { kind: "not_found" };
         if (!task.requiresApproval) return { kind: "not_required", task: sanitizeTaskAttachments(task) };
@@ -403,14 +403,15 @@ async function approveAgentTask(id) {
             if (latest.approvalStatus === "approved") return { kind: "already_approved", task: sanitizeTaskAttachments(latest) };
             return { kind: "not_awaiting_approval", task: sanitizeTaskAttachments(latest) };
         }
-        await createTaskEvent(id, "task_approved", "Task approved by a user.", undefined, transaction);
         return { kind: "approved", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id } })) };
     });
+    if (result.kind === "approved") await createTaskEvent(id, "task_approved", "Task approved by a user.", undefined, prismaClient);
+    return result;
 }
 
 async function requireAgentTaskStepApproval(taskId, stepNumber) {
     if (!Number.isInteger(stepNumber) || stepNumber < 1) throw new TypeError("Step number must be a positive integer.");
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
         if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
@@ -432,14 +433,15 @@ async function requireAgentTaskStepApproval(taskId, stepNumber) {
             data: { requiresApproval: true, approvalStatus: "pending" }
         });
         if (updated.count !== 1) return { kind: "step_not_editable", task: sanitizeTaskAttachments(task) };
-        await createTaskEvent(taskId, "step_approval_required", `Step ${stepNumber} now requires approval.`, { stepNumber }, transaction);
         return { kind: "required", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } })) };
     });
+    if (result.kind === "required") await createTaskEvent(taskId, "step_approval_required", `Step ${stepNumber} now requires approval.`, { stepNumber }, prismaClient);
+    return result;
 }
 
 async function approveAgentTaskStep(taskId, stepNumber) {
     if (!Number.isInteger(stepNumber) || stepNumber < 1) throw new TypeError("Step number must be a positive integer.");
-    return prismaClient.$transaction(async transaction => {
+    const result = await prismaClient.$transaction(async transaction => {
         const task = await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } });
         if (!task) return { kind: "not_found" };
         if (task.status === "running") return { kind: "in_progress", task: sanitizeTaskAttachments(task) };
@@ -468,9 +470,10 @@ async function approveAgentTaskStep(taskId, stepNumber) {
         if (remaining === 0 && taskGateApproved && task.status === "awaiting_approval") {
             await transaction.agentTask.updateMany({ where: { id: taskId, status: "awaiting_approval" }, data: { status: "planned", nextRunAt: now(), workerId: null, leaseExpiresAt: null } });
         }
-        await createTaskEvent(taskId, "step_approved", `Step ${stepNumber} approved by a user.`, { stepNumber }, transaction);
         return { kind: "approved", task: sanitizeTaskAttachments(await transaction.agentTask.findUnique({ where: { id: taskId }, include: { steps: { orderBy: { stepNumber: "asc" } } } })) };
     });
+    if (result.kind === "approved") await createTaskEvent(taskId, "step_approved", `Step ${stepNumber} approved by a user.`, { stepNumber }, prismaClient);
+    return result;
 }
 
 async function deleteAgentTask(id) {
