@@ -787,6 +787,7 @@ function validateAllClaims(report, sourceEvidence = []) {
         const sourceUrls = validateClaimSourceUrls(claim, sourceMap);
         validatedClaims.push({
             claimId: claim.claimId,
+            claimText: claim.claimText,
             originalClaimText: claim.claimText,
             reportSection: claim.reportSection,
             reportIndex: claim.reportIndex,

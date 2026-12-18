@@ -76,6 +76,38 @@ function withClaimEvidence(response, sourceUrl, quote) {
         : { ...response, text: updated };
 }
 
+test("passes claimText through to the claim verifier input", () => {
+    const sourceUrl = TEST_SOURCE_URL;
+    const sourceEvidence = [{
+        url: sourceUrl,
+        requestedUrl: sourceUrl,
+        redirectChain: [sourceUrl],
+        status: "retrieved",
+        qualityStatus: "relevant",
+        textTruncated: false,
+        text: TEST_SOURCE_TEXT
+    }];
+    const report = {
+        summary: "A concise evidence-backed summary.",
+        findings: ["The source contains evidence."],
+        comparisons: [],
+        conclusions: [],
+        missingInformation: [],
+        claimEvidence: [{
+            claimId: "C1",
+            claimText: "The source contains evidence.",
+            reportSection: "findings",
+            reportIndex: 0,
+            sourceUrls: [sourceUrl],
+            evidenceQuotes: []
+        }]
+    };
+
+    const [candidate] = validateAllClaims(report, sourceEvidence);
+    assert.equal(candidate.claimText, "The source contains evidence.");
+    assert.equal(candidate.originalClaimText, "The source contains evidence.");
+    assert.deepEqual(candidate.sourceUrls, [sourceUrl]);
+});
 const createTaskReportService = options => {
     let sourceUrl;
     const claimQuote = options.claimQuote || TEST_SOURCE_TEXT;
@@ -759,6 +791,7 @@ test("validates claim structure and discards model-provided quotes as evidence",
         validatedClaims,
         [{
             claimId: "C1",
+            claimText: "Seller fees are documented.",
             originalClaimText: "Seller fees are documented.",
             reportSection: "findings",
             reportIndex: 0,
