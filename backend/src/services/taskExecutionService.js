@@ -638,6 +638,7 @@ function createTaskExecutionService({
         const claim = await prismaClient.agentTask.updateMany({
             where: {
                 id: task.id,
+                ...(respectNextRunAt ? { autoRun: true } : {}),
                 ...(startsExecutionBudget ? {} : { attempts: { lt: maxTaskAttempts } }),
                 ...(respectNextRunAt ? { nextRunAt: { lte: now() } } : {}),
                 OR: [
