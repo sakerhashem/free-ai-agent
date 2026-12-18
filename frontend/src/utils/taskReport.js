@@ -130,5 +130,5 @@ export function buildTaskReportMarkdown(report, taskTitle = "Research report") {
     }
 
     lines.push("---", "", "Exported from Free AI Agent.");
-    return lines.join("\\n");
+    return lines.join("\n");
 }
