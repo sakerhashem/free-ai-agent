@@ -31,6 +31,7 @@ const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgen
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
+const { createProject, listProjects, getProject, updateProject, addProjectMemory, deleteProjectMemory } = require("./services/projectService");
 
 require("dotenv").config();
 
@@ -703,6 +704,78 @@ app.post("/api/models/refresh", operationLimiter, async (req, res) => {
             success: false,
             message: error.message
         });
+    }
+});
+
+/* =========================================
+   PROJECTS AND PERSISTENT CONTEXT API
+========================================= */
+
+// Create a reusable project workspace.
+app.post("/api/projects", operationLimiter, async (req, res) => {
+    try {
+        const project = await createProject(req.body || {});
+        return res.status(201).json({ success: true, project });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to create project", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to create project." });
+    }
+});
+
+app.get("/api/projects", async (req, res) => {
+    try {
+        const projects = await listProjects({ limit: req.query.limit });
+        return res.json({ success: true, total: projects.length, projects });
+    } catch (error) {
+        logger.error("Failed to list projects", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to fetch projects." });
+    }
+});
+
+app.get("/api/projects/:id", async (req, res) => {
+    try {
+        const project = await getProject(req.params.id);
+        if (!project) return res.status(404).json({ success: false, message: "Project not found." });
+        return res.json({ success: true, project });
+    } catch (error) {
+        logger.error("Failed to fetch project", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to fetch project." });
+    }
+});
+
+app.patch("/api/projects/:id", operationLimiter, async (req, res) => {
+    try {
+        const result = await updateProject(req.params.id, req.body || {});
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project not found." });
+        return res.json({ success: true, project: result.project });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to update project", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to update project." });
+    }
+});
+
+app.post("/api/projects/:id/memories", operationLimiter, async (req, res) => {
+    try {
+        const result = await addProjectMemory(req.params.id, req.body || {});
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project not found." });
+        return res.status(201).json({ success: true, memory: result.memory });
+    } catch (error) {
+        if (error instanceof TypeError) return res.status(400).json({ success: false, message: error.message });
+        logger.error("Failed to save project memory", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to save project memory." });
+    }
+});
+
+app.delete("/api/projects/:id/memories/:memoryId", operationLimiter, async (req, res) => {
+    try {
+        const result = await deleteProjectMemory(req.params.id, req.params.memoryId);
+        if (result.kind === "not_found") return res.status(404).json({ success: false, message: "Project memory not found." });
+        return res.json({ success: true, message: "Project memory deleted." });
+    } catch (error) {
+        logger.error("Failed to delete project memory", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to delete project memory." });
     }
 });
 
