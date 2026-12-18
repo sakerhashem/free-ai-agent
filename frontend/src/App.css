@@ -1510,7 +1510,12 @@
 .task-final-report ul { padding-left: 20px; }
 .task-final-report li + li { margin-top: 5px; }
 .task-final-report li p { margin: 0; }
-.task-report-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.task-report-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.task-report-heading > div { min-width: 0; }
+.task-report-export { flex: 0 0 auto; padding: 7px 10px; border: 1px solid #bfdbfe; border-radius: 7px; background: #fff; color: #1d4ed8; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.task-report-export:hover { background: #eff6ff; }
+.task-report-export:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@media (max-width: 560px) { .task-report-heading { align-items: flex-start; flex-direction: column; } }
 .task-report-heading span { color: #64748b; font-size: 11px; }
 .task-report-missing { padding: 12px; border: 1px solid #fde68a; border-radius: 7px; background: #fffbeb; }
 .task-report-sources a { color: #1d4ed8; overflow-wrap: anywhere; }
