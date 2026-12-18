@@ -8,6 +8,7 @@ const EVENT_TYPES = Object.freeze([
     "step_approval_required",
     "step_approved",
     "task_planned",
+    "task_started",
     "step_started",
     "step_completed",
     "step_failed",
