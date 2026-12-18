@@ -2,6 +2,7 @@ const { timingSafeEqual } = require("node:crypto");
 
 function createProjectAccessMiddleware({
     getTask = async () => null,
+    getTasks = async () => [],
     getSecret = () => process.env.PROJECT_MEMORY_ACCESS_TOKEN
 } = {}) {
     function requireProjectAccess(req, res, next) {
@@ -45,6 +46,16 @@ function createProjectAccessMiddleware({
         }
     }
 
+    async function requireProjectTasksAccess(req, res, next) {
+        try {
+            const tasks = await getTasks();
+            if (!(tasks || []).some(task => task?.projectId)) return next();
+            return requireProjectAccess(req, res, next);
+        } catch (error) {
+            return next(error);
+        }
+    }
+
     function requireProjectAccessForTaskCreation(req, res, next) {
         if (!req.body?.projectId) return next();
         return requireProjectAccess(req, res, next);
@@ -53,6 +64,7 @@ function createProjectAccessMiddleware({
     return {
         requireProjectAccess,
         requireProjectTaskAccess,
+        requireProjectTasksAccess,
         requireProjectAccessForTaskCreation
     };
 }
