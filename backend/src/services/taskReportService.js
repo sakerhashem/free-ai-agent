@@ -527,7 +527,16 @@ function buildRepairMessages(messages, failure, previousOutput, validationMessag
     return repairMessages;
 }
 
-function logReportAttempt(loggerInstance, taskId, attemptNumber, response, failure = null) {
+function safeValidationDetail(value) {
+    return String(value || "")
+        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[source URL]")
+        .replace(/\\s+/g, " ")
+        .trim()
+        .slice(0, 180) || null;
+}
+
+function logReportAttempt(loggerInstance, taskId, attemptNumber, response, failure = null, validationDetail = null) {
     const level = failure ? "warn" : "info";
     if (typeof loggerInstance?.[level] !== "function") return;
     loggerInstance[level](
@@ -537,6 +546,7 @@ function logReportAttempt(loggerInstance, taskId, attemptNumber, response, failu
             attemptNumber,
             validationStage: failure?.validationStage || "accepted",
             safeFailureCode: failure?.safeFailureCode || null,
+            validationDetail: safeValidationDetail(validationDetail),
             provider: safeLogLabel(response?.provider),
             model: safeLogLabel(response?.model)
         }
@@ -1284,7 +1294,7 @@ function createTaskReportService({
         } catch (error) {
             firstError = error;
             firstFailure = classifyReportFailure(error, response);
-            logReportAttempt(loggerInstance, task.id, 1, response, firstFailure);
+            logReportAttempt(loggerInstance, task.id, 1, response, firstFailure, firstError.message);
         }
         if (firstError) {
             let repairMessages;
@@ -1326,8 +1336,9 @@ function createTaskReportService({
                 coverageNotes = content.missingInformation.filter(isGeneratedCoverageGapNote);
             } catch (validationError) {
                 const failure = classifyReportFailure(validationError, response);
-                logReportAttempt(loggerInstance, task.id, 2, response, failure);
-                const finalError = new Error("Final report output remained invalid after one repair attempt.");
+                logReportAttempt(loggerInstance, task.id, 2, response, failure, validationError.message);
+                const validationDetail = safeValidationDetail(validationError.message);
+                const finalError = new Error(`Final report output remained invalid after one repair attempt (${failure.validationStage}/${failure.safeFailureCode}${validationDetail ? `: ${validationDetail}` : ""}).`);
                 finalError.errorCategory = "permanent";
                 finalError.service = "task_report_output";
                 finalError.validationStage = failure.validationStage;
