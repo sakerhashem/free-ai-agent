@@ -45,11 +45,11 @@ export async function getTask(id) {
     return data.task;
 }
 
-export async function createTask({ title, description, priority, projectId = null, autoRun = false }) {
+export async function createTask({ title, description, priority, projectId = null, autoRun = false, requiresApproval = false }) {
     const response = await apiFetch(`${API_URL}/tasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, priority, autoRun, ...(projectId ? { projectId } : {}) })
+        body: JSON.stringify({ title, description, priority, autoRun, requiresApproval, ...(projectId ? { projectId } : {}) })
     });
     const data = await readResponse(response, "Failed to create task.");
     return data.task;
@@ -102,6 +102,16 @@ export async function executeTask(id) {
     return readTaskAction(response, "Failed to execute task.");
 }
 
+export async function approveTask(id) {
+    const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" }
+    });
+    const data = await readTaskAction(response, "Failed to approve task.");
+    if (!data.success) throw new Error(data.message || "Task approval failed.");
+    return data.task;
+}
+
 export async function retryTask(id) {
     const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}/retry`, {
         method: "POST",
@@ -111,11 +121,11 @@ export async function retryTask(id) {
     return data.task;
 }
 
-export async function updateTask(id, { title, description, priority, projectId, autoRun }) {
+export async function updateTask(id, { title, description, priority, projectId, autoRun, requiresApproval }) {
     const response = await apiFetch(`${API_URL}/tasks/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, priority, ...(projectId !== undefined ? { projectId } : {}), ...(autoRun !== undefined ? { autoRun } : {}) })
+        body: JSON.stringify({ title, description, priority, ...(projectId !== undefined ? { projectId } : {}), ...(autoRun !== undefined ? { autoRun } : {}), ...(requiresApproval !== undefined ? { requiresApproval } : {}) })
     });
     const data = await readResponse(response, "Failed to update task.");
     return data.task;

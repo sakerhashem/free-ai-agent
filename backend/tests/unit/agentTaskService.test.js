@@ -169,6 +169,52 @@ test("hides attachment contents from task detail and list responses", async () =
     assert.equal(JSON.stringify(detail).includes("Private document contents"), false);
 });
 
+test("creates tasks with an explicit pending human-approval gate", async () => {
+    let created;
+    const db = {
+        agentTask: { create: async ({ data }) => { created = data; return { id: "approval-task", ...data, steps: [] }; } }
+    };
+    const task = await createAgentTaskService({ prismaClient: db }).createAgentTask({
+        description: "Research and prepare a comparison.",
+        requiresApproval: true
+    });
+    assert.equal(created.requiresApproval, true);
+    assert.equal(created.approvalStatus, "pending");
+    assert.equal(task.approvalStatus, "pending");
+});
+
+test("approves a task waiting for human approval and returns it to planned", async () => {
+    const db = makeDb({
+        id: "approval-task",
+        status: "awaiting_approval",
+        requiresApproval: true,
+        approvalStatus: "pending",
+        nextRunAt: new Date("2026-01-01T00:00:00.000Z")
+    });
+    const service = createAgentTaskService({
+        prismaClient: db,
+        now: () => new Date("2026-12-18T12:00:00.000Z")
+    });
+    const result = await service.approveAgentTask("approval-task");
+    assert.equal(result.kind, "approved");
+    assert.equal(result.task.approvalStatus, "approved");
+    assert.equal(result.task.status, "planned");
+    assert.equal(result.task.workerId, null);
+    assert.equal(db.state.task.nextRunAt.toISOString(), "2026-12-18T12:00:00.000Z");
+});
+
+test("does not approve tasks that do not require approval", async () => {
+    const db = makeDb({
+        id: "ordinary-task",
+        status: "planned",
+        requiresApproval: false,
+        approvalStatus: "not_required"
+    });
+    const result = await createAgentTaskService({ prismaClient: db }).approveAgentTask("ordinary-task");
+    assert.equal(result.kind, "not_required");
+    assert.equal(db.state.task.approvalStatus, "not_required");
+});
+
 test("associates a new task with an existing project", async () => {
     let created;
     const db = {

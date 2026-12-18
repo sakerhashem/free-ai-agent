@@ -262,7 +262,7 @@ function createTaskPlanner({
                     },
                     data: {
                         plan,
-                        status: "planned",
+                        status: currentTask.requiresApproval && currentTask.approvalStatus !== "approved" ? "awaiting_approval" : "planned",
                         attempts: 0,
                         error: null,
                         workerId: null,

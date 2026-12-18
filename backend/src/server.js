@@ -27,7 +27,7 @@ const getBenchmarkRanking = require("./services/benchmarkRanking");
 const runBenchmarks = require("./services/benchmarkRunner");
 const { logger } = require("./services/logger");
 const { createSecurityMiddleware } = require("./middleware/security");
-const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, deleteAgentTask, annotateTaskIntegrity } = require("./services/agentTaskService");
+const { createAgentTask, getAgentTasks, getAgentTask, cancelAgentTask, retryAgentTask, updateAgentTask, approveAgentTask, deleteAgentTask, annotateTaskIntegrity } = require("./services/agentTaskService");
 const planAgentTask = require("./services/taskPlanner");
 const executeAgentTask = require("./services/taskExecutionService");
 const { addTaskAttachment } = require("./services/taskAttachmentService");
@@ -935,6 +935,31 @@ app.post("/api/tasks", operationLimiter, requireProjectAccessForTaskCreation, as
     }
 });
 
+// Explicitly approve a task that was configured to wait for human approval.
+app.post("/api/tasks/:id/approve", operationLimiter, requireProjectTaskAccess, async (req, res) => {
+    try {
+        const result = await approveAgentTask(req.params.id);
+        const statusCode = result.kind === "not_found" ? 404
+            : result.kind === "approved" || result.kind === "already_approved" ? 200
+                : result.kind === "in_progress" ? 409 : 400;
+        return res.status(statusCode).json({
+            success: ["approved", "already_approved"].includes(result.kind),
+            message: {
+                approved: "Task approved. It is ready for manual execution or the opted-in cloud worker.",
+                already_approved: "Task was already approved.",
+                not_found: "Task not found.",
+                not_required: "This task does not require approval.",
+                not_awaiting_approval: "Task is not waiting for approval.",
+                in_progress: "Task is currently owned by a worker and cannot be approved."
+            }[result.kind] || "Task approval could not be applied.",
+            task: result.task || null
+        });
+    } catch (error) {
+        logger.error("Failed to approve agent task", { taskId: req.params.id, errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(500).json({ success: false, message: "Failed to approve task." });
+    }
+});
+
 // Attach a small text-based document before planning starts.
 app.post("/api/tasks/:id/attachments", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
@@ -1188,8 +1213,8 @@ app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, asy
 // Update task (title, description, priority).
 app.patch("/api/tasks/:id", operationLimiter, requireProjectTaskAccess, requireProjectAccessForTaskUpdate, async (req, res) => {
     try {
-        const { title, description, priority, projectId, autoRun } = req.body || {};
-        const result = await updateAgentTask(req.params.id, { title, description, priority, ...(Object.prototype.hasOwnProperty.call(req.body || {}, "projectId") ? { projectId } : {}), ...(Object.prototype.hasOwnProperty.call(req.body || {}, "autoRun") ? { autoRun } : {}) });
+        const { title, description, priority, projectId, autoRun, requiresApproval } = req.body || {};
+        const result = await updateAgentTask(req.params.id, { title, description, priority, ...(Object.prototype.hasOwnProperty.call(req.body || {}, "projectId") ? { projectId } : {}), ...(Object.prototype.hasOwnProperty.call(req.body || {}, "autoRun") ? { autoRun } : {}), ...(Object.prototype.hasOwnProperty.call(req.body || {}, "requiresApproval") ? { requiresApproval } : {}) });
 
         if (result.kind === "not_found") {
             return res.status(404).json({ success: false, message: "Task not found." });
