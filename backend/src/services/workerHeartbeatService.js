@@ -1,6 +1,25 @@
 const prisma = require("../database/prismaClient");
 
 const WORKER_HEARTBEAT_FRESHNESS_MS = 45000;
+const AUTOMATIC_TASK_STATUSES = Object.freeze([
+    "queued",
+    "planning_failed",
+    "planned",
+    "execution_failed",
+    "awaiting_approval",
+    "planning",
+    "running",
+    "completed",
+    "failed",
+    "cancelled"
+]);
+const DUE_AUTOMATIC_TASK_STATUSES = Object.freeze([
+    "queued",
+    "planning_failed",
+    "planned",
+    "execution_failed",
+    "awaiting_approval"
+]);
 
 function createWorkerHeartbeatService({
     prismaClient = prisma,
@@ -53,19 +72,41 @@ async function getTaskWorkerStatus({
 } = {}) {
     const checkedAt = now();
     const cutoff = new Date(checkedAt.getTime() - freshnessMs);
-    const workers = await prismaClient.taskWorkerHeartbeat.findMany({
-        where: {
-            status: "running",
-            lastHeartbeatAt: { gte: cutoff }
-        },
-        select: {
-            activeTaskCount: true,
-            lastHeartbeatAt: true
-        }
-    });
+    const [workers, automaticTaskGroups, dueAutomaticTaskCount] = await Promise.all([
+        prismaClient.taskWorkerHeartbeat.findMany({
+            where: {
+                status: "running",
+                lastHeartbeatAt: { gte: cutoff }
+            },
+            select: {
+                activeTaskCount: true,
+                lastHeartbeatAt: true
+            }
+        }),
+        prismaClient.agentTask.groupBy({
+            by: ["status"],
+            where: { autoRun: true },
+            _count: { _all: true }
+        }),
+        prismaClient.agentTask.count({
+            where: {
+                autoRun: true,
+                status: { in: DUE_AUTOMATIC_TASK_STATUSES },
+                nextRunAt: { lte: checkedAt }
+            }
+        })
+    ]);
     const latestHeartbeat = workers.reduce((latest, worker) => (
         !latest || worker.lastHeartbeatAt > latest ? worker.lastHeartbeatAt : latest
     ), null);
+    const automaticTasksByStatus = Object.fromEntries(
+        AUTOMATIC_TASK_STATUSES.map(status => [status, 0])
+    );
+    for (const group of automaticTaskGroups) {
+        if (Object.hasOwn(automaticTasksByStatus, group.status)) {
+            automaticTasksByStatus[group.status] = group._count?._all || 0;
+        }
+    }
 
     return {
         status: workers.length > 0 ? "online" : "offline",
@@ -73,12 +114,19 @@ async function getTaskWorkerStatus({
         workerCount: workers.length,
         activeTaskCount: workers.reduce((total, worker) => total + worker.activeTaskCount, 0),
         lastHeartbeatAt: latestHeartbeat ? latestHeartbeat.toISOString() : null,
-        checkedAt: checkedAt.toISOString()
+        checkedAt: checkedAt.toISOString(),
+        queue: {
+            automaticTasksByStatus,
+            totalAutomaticTasks: Object.values(automaticTasksByStatus).reduce((total, count) => total + count, 0),
+            dueAutomaticTaskCount
+        }
     };
 }
 
 module.exports = {
     createWorkerHeartbeatService,
     getTaskWorkerStatus,
-    WORKER_HEARTBEAT_FRESHNESS_MS
+    WORKER_HEARTBEAT_FRESHNESS_MS,
+    AUTOMATIC_TASK_STATUSES,
+    DUE_AUTOMATIC_TASK_STATUSES
 };
