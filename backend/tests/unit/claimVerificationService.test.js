@@ -90,6 +90,8 @@ test("repairs malformed JSON with another model and uses a distinct model for th
     const results = await verifyClaims(claims, sourceMap, {
         ask: async (_messages, options) => {
             calls.push(options);
+            assert.equal(options.responseFormat, "json_object");
+            assert.equal(options.includeResponseMetadata, true);
             if (calls.length === 1) {
                 return { provider: "ProviderA", model: "model-a", answer: "not json" };
             }
