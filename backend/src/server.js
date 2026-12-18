@@ -36,6 +36,7 @@ const { createProject, listProjects, getProject, updateProject, deleteProject, a
 const { addProjectDocument, getProjectDocument, deleteProjectDocument } = require("./services/projectDocumentService");
 const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSION_COOKIE, PROJECT_SESSION_TTL_MS } = require("./middleware/projectAccess");
 const prisma = require("./database/prismaClient");
+const { getTaskWorkerStatus } = require("./services/workerHeartbeatService");
 
 require("dotenv").config();
 
@@ -100,6 +101,16 @@ app.get("/", (req, res) => {
 });
 
 // Health check route
+app.get("/api/worker/status", async (req, res) => {
+    try {
+        const status = await getTaskWorkerStatus({ prismaClient: prisma });
+        return res.json({ success: true, worker: status });
+    } catch (error) {
+        logger.error("Failed to fetch task worker status", { errorName: typeof error?.name === "string" ? error.name : "Error" });
+        return res.status(503).json({ success: false, message: "Worker status is temporarily unavailable." });
+    }
+});
+
 app.get("/api/health", (req, res) => {
     res.json({
         success: true,
