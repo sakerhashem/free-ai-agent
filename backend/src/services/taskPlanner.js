@@ -6,6 +6,7 @@ const { classifyTaskIntent } = require("./taskClassifier");
 const { normalizeStepDependencies } = require("./taskDependencies");
 const { buildProjectReportContext } = require("./projectReportContext");
 const { buildProjectDocumentContext } = require("./projectDocumentContext");
+const { createTaskEvent } = require("./taskEventService");
 
 const ALLOWED_TOOL_NAMES = Object.freeze(Object.keys(SAFE_TOOLS));
 
@@ -273,6 +274,7 @@ function createTaskPlanner({
                 if (finalized.count !== 1) {
                     throw new Error("Task planning lease was lost before the plan could be saved.");
                 }
+                await createTaskEvent(currentTask.id, "task_planned", `Task plan created with ${steps.length} steps.`, { stepCount: steps.length }, transaction);
 
                 return transaction.agentTask.findUnique({
                     where: { id: currentTask.id },
