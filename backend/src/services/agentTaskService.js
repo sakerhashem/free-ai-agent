@@ -7,6 +7,7 @@ const {
     isValidFinalReport
 } = require("./taskResultValidation");
 const { logger } = require("./logger");
+const { createTaskEvent } = require("./taskEventService");
 
 const TERMINAL_STATUSES = ["completed", "failed", "cancelled"];
 
@@ -88,7 +89,7 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
         if (!project) throw new TypeError("Selected project does not exist.");
     }
 
-    return prismaClient.agentTask.create({
+    const createdTask = await prismaClient.agentTask.create({
         data: {
             title: cleanTitle,
             description: cleanDescription,
@@ -103,6 +104,12 @@ async function createAgentTask({ title, description, priority = 0, projectId = n
             project: { select: { id: true, name: true } }
         }
     });
+    await createTaskEvent(createdTask.id, "task_created", "Task created.", {
+        autoRun: createdTask.autoRun,
+        requiresApproval: createdTask.requiresApproval,
+        projectId: createdTask.projectId || null
+    });
+    return createdTask;
 }
 
 async function getAgentTasks({ limit = 20, status } = {}) {
@@ -129,7 +136,8 @@ async function getAgentTask(id) {
                     stepNumber: "asc"
                 }
             },
-            project: { select: { id: true, name: true } }
+            project: { select: { id: true, name: true } },
+            events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 }
         }
     });
     return sanitizeTaskAttachments(annotateTaskIntegrity(task, loggerInstance));
