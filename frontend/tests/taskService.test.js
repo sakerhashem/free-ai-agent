@@ -2,7 +2,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { executeTask, getTask, planTask, uploadTaskAttachment } from '../src/services/taskService.js';
+import { createTask, executeTask, getTask, planTask, updateTask, uploadTaskAttachment } from '../src/services/taskService.js';
+
+test('createTask sends automatic execution as an explicit opt-in flag', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /\\/tasks$/);
+    assert.equal(options.method, 'POST');
+    assert.equal(JSON.parse(options.body).autoRun, true);
+    return { ok: true, async json() { return { success: true, task: { id: 'auto-task', autoRun: true } }; } };
+  };
+  try {
+    const task = await createTask({ description: 'Research this topic', priority: 0, autoRun: true });
+    assert.equal(task.autoRun, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('updateTask sends automatic execution changes without dropping project selection', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    assert.match(url, /\\/tasks\\/task-789$/);
+    assert.equal(options.method, 'PATCH');
+    assert.deepEqual(JSON.parse(options.body), { title: 'Updated', description: 'Details', priority: 2, projectId: 'project-1', autoRun: false });
+    return { ok: true, async json() { return { success: true, task: { id: 'task-789', autoRun: false } }; } };
+  };
+  try {
+    const task = await updateTask('task-789', { title: 'Updated', description: 'Details', priority: 2, projectId: 'project-1', autoRun: false });
+    assert.equal(task.autoRun, false);
+  } finally { globalThis.fetch = originalFetch; }
+});
 
 test('getTask returns task object on HTTP 409', async () => {
   const originalFetch = globalThis.fetch;
