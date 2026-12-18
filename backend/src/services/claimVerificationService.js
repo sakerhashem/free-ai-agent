@@ -368,7 +368,8 @@ async function runPass({
     try {
         response = await askWithTimeout(ask, messages, instruction, timeoutMs, {
             maxTokens,
-            requiredContextTokens
+            requiredContextTokens,
+            responseFormat: "json_object"
         });
     } catch (error) {
         if (error.errorCategory || error.service) throw error;
