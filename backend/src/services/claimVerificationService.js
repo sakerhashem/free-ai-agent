@@ -377,7 +377,7 @@ async function runPass({
             if (repairError.errorCategory || repairError.service) throw repairError;
             const safeDetail = error => String(error?.message || "unknown validation error")
                 .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-                .replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[source URL]")
+                .replace(/https?:\/\/[^\s"'<>]+/gi, "[source URL]")
                 .replace(/\\s+/g, " ")
                 .trim()
                 .slice(0, 180);
