@@ -1357,7 +1357,7 @@ test("bounds snapshot source text and source count without truncating evidence",
     );
 });
 
-test("aborts rather than returning a report larger than the serialized size limit", async () => {
+test("keeps large stored step outputs out of the serialized final report", async () => {
     const createReport = createTaskReportService({
         summarize: async () => ({
             text: JSON.stringify({
@@ -1381,7 +1381,11 @@ test("aborts rather than returning a report larger than the serialized size limi
         output: { data: "x".repeat(17 * 1024) }
     }];
 
-    await assert.rejects(createReport(task, reportSteps), /serialized size/);
+    const report = await createReport(task, reportSteps);
+    assert.equal(report.stepResults.length, 2);
+    assert.equal(Object.hasOwn(report.stepResults[1], "output"), false);
+    assert.match(report.stepResults[1].outputDigest, /^[a-f0-9]{64}$/);
+    assert.ok(Buffer.byteLength(JSON.stringify(report), "utf8") < 16 * 1024);
 });
 
 test("rejects missing claims, duplicate IDs and duplicate claim bindings", () => {
