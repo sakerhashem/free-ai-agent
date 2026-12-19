@@ -194,6 +194,34 @@ const createTaskReportService = options => {
     };
 };
 
+test("provides an explicit canonical validated source URL allowlist to the report model", () => {
+    const requestedUrl = "https://example.test/redirect";
+    const finalUrl = "https://example.test/final-evidence";
+    const messages = buildEvidenceMessages(
+        task,
+        [],
+        [],
+        [{
+            title: "Validated evidence",
+            url: finalUrl,
+            requestedUrl,
+            redirectChain: [requestedUrl, finalUrl],
+            status: "retrieved",
+            qualityStatus: "relevant",
+            text: "The retrieved source contains relevant evidence."
+        }]
+    );
+
+    assert.equal(
+        messages.some(message =>
+            message.content.includes("Validated source URL allowlist") &&
+            message.content.includes(finalUrl) &&
+            !message.content.includes('"https://example.test/redirect"')
+        ),
+        true
+    );
+});
+
 const task = {
     id: "task-1",
     title: "Compare insulation options",
