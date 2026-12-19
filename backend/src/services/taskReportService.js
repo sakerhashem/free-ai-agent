@@ -4,6 +4,7 @@ const { logger } = require("./logger");
 const { verifyClaims: verifyResearchClaims } = require("./claimVerificationService");
 const {
     hasUsableStepOutput,
+    createStepOutputDigest,
     normalizeReportSourceUrl,
     assertClaimEvidenceSecret,
     createClaimEvidenceHmac,
@@ -1246,7 +1247,7 @@ function createTaskReportService({
             stepNumber: step.stepNumber,
             title: step.title,
             toolName: step.toolName,
-            output: step.output ?? null
+            outputDigest: createStepOutputDigest(step.output ?? null)
         }));
         const missingOutputStep = (steps || []).find(step =>
             step.status !== "completed" || !hasUsableStepOutput(step.output, step.toolName)
