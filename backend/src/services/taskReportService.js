@@ -812,7 +812,7 @@ function validateAllClaims(report, sourceEvidence = []) {
             };
             const declaredSection = sectionAliases[claim.reportSection] || claim.reportSection;
             matchedClaim = expectedClaims.find(item => {
-                const binding = `${item.section}\\u0000${item.reportIndex}`;
+                const binding = `${item.section}\u0000${item.reportIndex}`;
                 return item.section === declaredSection &&
                     item.claimText === claim.claimText &&
                     !claimBindings.has(binding);
