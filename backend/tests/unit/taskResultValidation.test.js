@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const {
     hasUsableStepOutput,
+    createStepOutputDigest,
     hasValidClaimEvidenceStructure,
     normalizeReportSourceUrl,
     claimEvidenceUrlsMatchSteps,
@@ -773,4 +774,13 @@ test("requires persisted claim URLs to exist in original search results", () => 
         ...steps[0],
         output: { results: [{ title: "Other", url: "https://example.test/other" }] }
     }]), false);
+});
+
+
+test("validates compact step output digests without embedding stored outputs", () => {
+    const output = { analysis: "Stored evidence", nested: { count: 3 } };
+    const digest = createStepOutputDigest(output);
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    assert.equal(digest, createStepOutputDigest(output));
+    assert.notEqual(digest, createStepOutputDigest({ ...output, nested: { count: 4 } }));
 });
