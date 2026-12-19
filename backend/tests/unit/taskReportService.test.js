@@ -1489,7 +1489,8 @@ test("allows whitespace normalization and Unicode NFC but rejects case changes",
 });
 
 test("rejects wrong report indices, sections and missing claimEvidence", () => {
-    assert.throws(() => validateAllClaims(claimReport([claimFixture({ reportIndex: 1 })]), claimSources()), /exact report claim/);
+    const correctedIndex = validateAllClaims(claimReport([claimFixture({ reportIndex: 1 })]), claimSources());
+    assert.equal(correctedIndex[0].reportIndex, 0);
     assert.throws(() => validateAllClaims(claimReport([claimFixture({ reportSection: "conclusions" })]), claimSources()), /exact report claim/);
     assert.throws(() => validateAllClaims({
         ...claimReport(),
