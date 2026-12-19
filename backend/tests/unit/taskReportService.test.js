@@ -2138,7 +2138,7 @@ test("falls back to the step description when the search output has no query", a
     assert.equal(receivedSources[0].query, "Vinted seller fees Belgium");
     assert.deepEqual(
         Object.keys(report.stepResults[0]).sort(),
-        ["output", "stepNumber", "title", "toolName"]
+        ["outputDigest", "stepNumber", "title", "toolName"]
     );
     assert.equal(report.stepResults[0].description, undefined);
 });
