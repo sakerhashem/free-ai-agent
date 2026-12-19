@@ -806,7 +806,7 @@ function validateAllClaims(report, sourceEvidence = []) {
 
         if (!matchedClaim) {
             matchedClaim = expectedClaims.find(item => {
-                const binding = `${item.section}\\u0000${item.reportIndex}`;
+                const binding = `${item.section}\u0000${item.reportIndex}`;
                 return item.claimText === claim.claimText && !claimBindings.has(binding);
             });
         }
@@ -817,7 +817,7 @@ function validateAllClaims(report, sourceEvidence = []) {
 
         const reportSection = matchedClaim.section;
         const reportIndex = matchedClaim.reportIndex;
-        const binding = `${reportSection}\\u0000${reportIndex}`;
+        const binding = `${reportSection}\u0000${reportIndex}`;
         if (claimBindings.has(binding)) {
             throw new Error("Final report contains duplicate claim bindings.");
         }
