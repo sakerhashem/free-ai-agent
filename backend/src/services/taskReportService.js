@@ -4,6 +4,7 @@ const { logger } = require("./logger");
 const { verifyClaims: verifyResearchClaims } = require("./claimVerificationService");
 const {
     hasUsableStepOutput,
+    createStepOutputDigest,
     normalizeReportSourceUrl,
     assertClaimEvidenceSecret,
     createClaimEvidenceHmac,
@@ -1242,11 +1243,20 @@ function createTaskReportService({
             toolName: step.toolName,
             output: step.output ?? null
         }));
+        // Keep full outputs available to source validation and evidence selection.
         const stepResults = completedSteps.map(step => ({
             stepNumber: step.stepNumber,
             title: step.title,
             toolName: step.toolName,
             output: step.output ?? null
+        }));
+        // Only the persisted report uses compact digests; the authoritative
+        // full outputs remain stored on the task steps.
+        const reportStepResults = completedSteps.map(step => ({
+            stepNumber: step.stepNumber,
+            title: step.title,
+            toolName: step.toolName,
+            outputDigest: createStepOutputDigest(step.output ?? null)
         }));
         const missingOutputStep = (steps || []).find(step =>
             step.status !== "completed" || !hasUsableStepOutput(step.output, step.toolName)
@@ -1444,7 +1454,7 @@ function createTaskReportService({
             claimEvidenceVersion: CLAIM_EVIDENCE_VERSION,
             claimEvidence: content.claimEvidence,
             claimEvidenceSnapshot: content.claimEvidenceSnapshot,
-            stepResults,
+            stepResults: reportStepResults,
             ...(task.result != null ? { preservedPreviousResult: task.result } : {}),
             provider: response.provider || null,
             model: response.model || null
