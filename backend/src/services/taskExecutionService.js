@@ -906,12 +906,12 @@ function createTaskExecutionService({
             const rateLimitedReportFailure =
                 executionStage === "report_generation" &&
                 classification.category === "rate_limited";
-            const transientVerificationFailure =
+            const transientModelAvailabilityFailure =
                 executionStage === "report_generation" &&
-                error?.service === "claim_verification" &&
+                ["claim_verification", "claim_verification_alternate_model", "model_provider_cooldown"].includes(error?.service) &&
                 classification.category === "transient";
-            const deferReportFailure = rateLimitedReportFailure || transientVerificationFailure;
-            const reportRetryAfterMs = rateLimitedReportFailure
+            const deferReportFailure = rateLimitedReportFailure || transientModelAvailabilityFailure;
+            const reportRetryAfterMs = deferReportFailure
                 ? getRetryAfterMs(error, now().getTime())
                 : null;
             const reportRetryDelayMs = deferReportFailure
@@ -967,8 +967,8 @@ function createTaskExecutionService({
                             retryAfterMs: reportRetryAfterMs,
                             retryDelayMs: reportRetryDelayMs,
                             retryAt: reportRetryAt.toISOString(),
-                            deferredFailure: transientVerificationFailure
-                                ? "transient_claim_verification"
+                            deferredFailure: transientModelAvailabilityFailure
+                                ? "transient_model_availability"
                                 : "provider_rate_limit"
                         } : {})
                     }
