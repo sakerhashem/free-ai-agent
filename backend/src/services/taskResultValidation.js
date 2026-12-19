@@ -532,6 +532,7 @@ function getCompletedTaskIntegrityError(task) {
 
 module.exports = {
     hasUsableStepOutput,
+    createStepOutputDigest,
     hasSubstantiveResearchContent,
     normalizeReportSourceUrl,
     assertClaimEvidenceSecret,
