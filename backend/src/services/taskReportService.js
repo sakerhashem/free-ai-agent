@@ -788,7 +788,42 @@ function validateAllClaims(report, sourceEvidence = []) {
             throw new Error("Claim evidence entry contains unsupported fields.");
         }
 
-        const generatedClaimId = `${claim.reportSection}-${Number.isInteger(claim.reportIndex) ? claim.reportIndex + 1 : validatedClaims.length + 1}`;
+        // Bind claims server-side to the exact narrative item. Models can return
+        // a correct claimText with a singular section name or wrong index; do
+        // not trust that metadata when exact text identifies the report item.
+        const declaredBindingIsValid = sections.includes(claim.reportSection) &&
+            Number.isInteger(claim.reportIndex) &&
+            claim.reportIndex >= 0 &&
+            claim.reportIndex < report[claim.reportSection].length &&
+            claim.claimText === report[claim.reportSection][claim.reportIndex];
+
+        let matchedClaim = declaredBindingIsValid
+            ? expectedClaims.find(item =>
+                item.section === claim.reportSection &&
+                item.reportIndex === claim.reportIndex
+            )
+            : null;
+
+        if (!matchedClaim) {
+            matchedClaim = expectedClaims.find(item => {
+                const binding = `${item.section}\\u0000${item.reportIndex}`;
+                return item.claimText === claim.claimText && !claimBindings.has(binding);
+            });
+        }
+
+        if (!matchedClaim) {
+            throw new Error("Claim evidence is not linked to the exact report claim.");
+        }
+
+        const reportSection = matchedClaim.section;
+        const reportIndex = matchedClaim.reportIndex;
+        const binding = `${reportSection}\\u0000${reportIndex}`;
+        if (claimBindings.has(binding)) {
+            throw new Error("Final report contains duplicate claim bindings.");
+        }
+        claimBindings.add(binding);
+
+        const generatedClaimId = `${reportSection}-${reportIndex + 1}`;
         const claimId = typeof claim.claimId === "string" && claim.claimId.trim()
             ? claim.claimId.trim()
             : generatedClaimId;
@@ -797,27 +832,13 @@ function validateAllClaims(report, sourceEvidence = []) {
         }
         claimIds.add(claimId);
 
-        if (!sections.includes(claim.reportSection) ||
-            !Number.isInteger(claim.reportIndex) ||
-            claim.reportIndex < 0 ||
-            claim.reportIndex >= report[claim.reportSection].length ||
-            claim.claimText !== report[claim.reportSection][claim.reportIndex]) {
-            throw new Error("Claim evidence is not linked to the exact report claim.");
-        }
-
-        const binding = `${claim.reportSection}\u0000${claim.reportIndex}`;
-        if (claimBindings.has(binding)) {
-            throw new Error("Final report contains duplicate claim bindings.");
-        }
-        claimBindings.add(binding);
-
         const sourceUrls = validateClaimSourceUrls(claim, sourceMap);
         validatedClaims.push({
             claimId,
-            claimText: claim.claimText,
-            originalClaimText: claim.claimText,
-            reportSection: claim.reportSection,
-            reportIndex: claim.reportIndex,
+            claimText: matchedClaim.claimText,
+            originalClaimText: matchedClaim.claimText,
+            reportSection,
+            reportIndex,
             sourceUrls,
             evidenceQuotes: []
         });
