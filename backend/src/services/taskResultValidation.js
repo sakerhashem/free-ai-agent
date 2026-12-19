@@ -1,9 +1,13 @@
 const { isDeepStrictEqual } = require("node:util");
-const { createHmac, timingSafeEqual } = require("node:crypto");
+const { createHash, createHmac, timingSafeEqual } = require("node:crypto");
 
 const LEGACY_REPORT_FORMAT = "task-final-report-v1";
 const REPORT_FORMAT_V2 = "task-final-report-v2";
 const CLAIM_EVIDENCE_VERSION = 2;
+
+function createStepOutputDigest(output) {
+    return createHash("sha256").update(JSON.stringify(output ?? null), "utf8").digest("hex");
+}
 const MAX_SNAPSHOT_SOURCES = 8;
 const MAX_SNAPSHOT_SOURCE_TEXT_CHARS = 10000;
 const MAX_CLAIM_EVIDENCE_SNAPSHOT_BYTES = 12 * 1024;
@@ -482,10 +486,21 @@ function isValidFinalReport(report, steps, task) {
 
     return steps.every((step, index) => {
         const reportStep = report.stepResults[index];
-        return step.status === "completed" &&
-            hasUsableStepOutput(step.output, step.toolName) &&
-            reportStep?.stepNumber === step.stepNumber &&
-            hasUsableStepOutput(reportStep.output, step.toolName) &&
+        if (
+            step.status !== "completed" ||
+            !hasUsableStepOutput(step.output, step.toolName) ||
+            reportStep?.stepNumber !== step.stepNumber
+        ) return false;
+
+        // New reports store a digest instead of duplicating potentially large
+        // step outputs. Continue accepting historical reports with embedded outputs.
+        if (typeof reportStep.outputDigest === "string") {
+            return /^[a-f0-9]{64}$/.test(reportStep.outputDigest) &&
+                reportStep.outputDigest === createStepOutputDigest(step.output) &&
+                !Object.hasOwn(reportStep, "output");
+        }
+
+        return hasUsableStepOutput(reportStep.output, step.toolName) &&
             isDeepStrictEqual(reportStep.output, step.output);
     });
 }
