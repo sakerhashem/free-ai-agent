@@ -805,9 +805,17 @@ function validateAllClaims(report, sourceEvidence = []) {
             : null;
 
         if (!matchedClaim) {
+            const sectionAliases = {
+                finding: "findings",
+                comparison: "comparisons",
+                conclusion: "conclusions"
+            };
+            const declaredSection = sectionAliases[claim.reportSection] || claim.reportSection;
             matchedClaim = expectedClaims.find(item => {
-                const binding = `${item.section}\u0000${item.reportIndex}`;
-                return item.claimText === claim.claimText && !claimBindings.has(binding);
+                const binding = `${item.section}\\u0000${item.reportIndex}`;
+                return item.section === declaredSection &&
+                    item.claimText === claim.claimText &&
+                    !claimBindings.has(binding);
             });
         }
 
