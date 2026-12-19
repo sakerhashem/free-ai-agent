@@ -1,3 +1,5 @@
+require("dotenv").config();
+
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
@@ -21,7 +23,6 @@ test("isolated worker executes only the explicitly configured existing test task
     skip: !ENABLED,
     timeout: 360000
 }, async () => {
-    require("dotenv").config();
     const prisma = require("../../src/database/prismaClient");
     const workerId = `isolated-integration-${randomUUID()}`;
     let worker;
