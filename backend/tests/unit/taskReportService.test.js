@@ -1489,7 +1489,8 @@ test("allows whitespace normalization and Unicode NFC but rejects case changes",
 });
 
 test("rejects wrong report indices, sections and missing claimEvidence", () => {
-    assert.throws(() => validateAllClaims(claimReport([claimFixture({ reportIndex: 1 })]), claimSources()), /exact report claim/);
+    const correctedIndex = validateAllClaims(claimReport([claimFixture({ reportIndex: 1 })]), claimSources());
+    assert.equal(correctedIndex[0].reportIndex, 0);
     assert.throws(() => validateAllClaims(claimReport([claimFixture({ reportSection: "conclusions" })]), claimSources()), /exact report claim/);
     assert.throws(() => validateAllClaims({
         ...claimReport(),
@@ -2347,4 +2348,43 @@ test("does not accept an extracted page as evidence unless it was retrieved", ()
         conclusions: [],
         missingInformation: []
     }, steps, unavailableEvidence));
+});
+
+test("validateAllClaims binds exact claim text when model section metadata is malformed", () => {
+    const report = {
+        findings: ["2dehands charges sellers a listing fee."],
+        comparisons: [],
+        conclusions: [],
+        claimEvidence: [{
+            claimText: "2dehands charges sellers a listing fee.",
+            reportSection: "finding",
+            reportIndex: 0,
+            sourceUrls: []
+        }]
+    };
+
+    const [claim] = validateAllClaims(report, []);
+    assert.equal(claim.reportSection, "findings");
+    assert.equal(claim.reportIndex, 0);
+    assert.equal(claim.claimText, report.findings[0]);
+    assert.equal(claim.claimId, "findings-1");
+});
+
+test("validateAllClaims rejects claim text that does not exactly match a report item", () => {
+    const report = {
+        findings: ["2dehands charges sellers a listing fee."],
+        comparisons: [],
+        conclusions: [],
+        claimEvidence: [{
+            claimText: "2dehands has no seller fees.",
+            reportSection: "findings",
+            reportIndex: 0,
+            sourceUrls: []
+        }]
+    };
+
+    assert.throws(
+        () => validateAllClaims(report, []),
+        /Claim evidence is not linked to the exact report claim/
+    );
 });
