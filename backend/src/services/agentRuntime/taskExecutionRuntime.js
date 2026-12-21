@@ -82,6 +82,31 @@ function createTaskExecutionRuntime({
                     .addEdge("execute_persisted_step", END)
                     .compile();
 
+                // LangGraph now owns persisted-step selection and repetition. The
+                // task service supplies lease-scoped callbacks and remains the
+                // authority for every state transition and terminal decision.
+                const StepLoopState = Annotation.Root({
+                    selectNextStep: Annotation(),
+                    executeSelectedStep: Annotation(),
+                    selectedStep: Annotation(),
+                    stepExecutionResult: Annotation()
+                });
+                const stepLoopGraph = new StateGraph(StepLoopState)
+                    .addNode("select_next_step", async state => ({
+                        selectedStep: await state.selectNextStep()
+                    }))
+                    .addNode("execute_persisted_step", async state => ({
+                        stepExecutionResult: await state.executeSelectedStep(state.selectedStep)
+                    }))
+                    .addEdge(START, "select_next_step")
+                    .addConditionalEdges("select_next_step", state =>
+                        state.selectedStep ? "execute_persisted_step" : END
+                    )
+                    .addConditionalEdges("execute_persisted_step", state =>
+                        state.stepExecutionResult ? END : "select_next_step"
+                    )
+                    .compile();
+
                 const State = Annotation.Root({
                     taskId: Annotation(),
                     options: Annotation(),
@@ -116,10 +141,13 @@ function createTaskExecutionRuntime({
                             return { execution: { kind: "cancelled", task: state.taskBefore } };
                         }
                         const executeStepWithRuntime = stepContext => stepGraph.invoke(stepContext);
+                        const orchestrateTaskSteps = loopContext => stepLoopGraph.invoke(loopContext)
+                            .then(loopState => loopState.stepExecutionResult || null);
                         return {
                             execution: await executeTask(state.taskId, {
                                 ...state.options,
-                                executeStepWithRuntime
+                                executeStepWithRuntime,
+                                orchestrateTaskSteps
                             })
                         };
                     })
