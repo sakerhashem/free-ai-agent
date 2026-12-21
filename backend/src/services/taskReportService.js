@@ -37,7 +37,7 @@ const REPAIR_DETAILS = Object.freeze({
     invalid_json: "Return syntactically valid JSON only, without surrounding prose or markdown.",
     truncated_output: "Return a complete report within the output limit; do not omit required sections or claim evidence.",
     missing_required_fields: "Return summary as a non-empty string. Return findings, comparisons, conclusions, and missingInformation as JSON arrays containing only non-empty strings. Empty sections must be []. Do not use objects, nested arrays, null, numbers, or markdown for these fields.",
-    invalid_claim_evidence: "Provide exactly one correctly indexed claim-evidence entry for every finding, comparison, and conclusion. Omit claimId; the backend assigns it.",
+    invalid_claim_evidence: "Provide exactly one claim-evidence entry for every finding, comparison, and conclusion. Copy each claimText verbatim from the server-provided expectedClaimBindings list, and copy its exact reportSection and zero-based reportIndex. Do not paraphrase or edit the narrative claim text. Omit claimId; the backend assigns it.",
     unsupported_source_url: "Copy sourceUrls verbatim only from the server-provided Validated source URL allowlist. Use canonical final URLs only; do not use original search URLs, reconstruct URLs, or put URLs in narrative text.",
     insufficient_report_substance: "Include at least one substantive finding or comparison, while marking unsupported topics as information gaps.",
     unknown_validation_failure: "Return a complete JSON report conforming to the required schema and evidence constraints."
@@ -480,7 +480,7 @@ function classifyReportFailure(error, response) {
     return { validationStage: "report_validation", safeFailureCode: "unknown_validation_failure" };
 }
 
-function buildRepairMessages(messages, failure, previousOutput, validationMessage = "") {
+function buildRepairMessages(messages, failure, previousOutput, validationMessage = "", expectedClaimBindings = []) {
     const correction = REPAIR_DETAILS[failure.safeFailureCode] || REPAIR_DETAILS.unknown_validation_failure;
     const validationDetail = String(validationMessage || "")
         .replace(/[\u0000-\u001f\u007f]/g, " ")
@@ -500,6 +500,9 @@ function buildRepairMessages(messages, failure, previousOutput, validationMessag
         safeFailureCode: failure.safeFailureCode,
         correction,
         validationDetail,
+        expectedClaimBindings: Array.isArray(expectedClaimBindings)
+            ? expectedClaimBindings.slice(0, 30)
+            : [],
         requiredSchema: {
             summary: "non-empty string",
             findings: ["string"],
@@ -1370,7 +1373,18 @@ function createTaskReportService({
                     messages,
                     firstFailure,
                     responseText(response),
-                    firstError.message
+                    firstError.message,
+                    Array.isArray(content?.findings) &&
+                    Array.isArray(content?.comparisons) &&
+                    Array.isArray(content?.conclusions)
+                        ? ["findings", "comparisons", "conclusions"].flatMap(reportSection =>
+                            content[reportSection].map((claimText, reportIndex) => ({
+                                reportSection,
+                                reportIndex,
+                                claimText
+                            }))
+                        )
+                        : []
                 );
             } catch (error) {
                 markPermanentPromptError(error, task.id, loggerInstance);
@@ -1490,6 +1504,7 @@ module.exports.createTaskReportService = createTaskReportService;
 module.exports.parseReport = parseReport;
 module.exports.REPORT_FORMAT = REPORT_FORMAT;
 module.exports.buildEvidenceMessages = buildEvidenceMessages;
+module.exports.buildRepairMessages = buildRepairMessages;
 module.exports.REPORT_SYSTEM_INSTRUCTION = REPORT_SYSTEM_INSTRUCTION;
 module.exports.REPAIR_SYSTEM_INSTRUCTION = REPAIR_SYSTEM_INSTRUCTION;
 module.exports.maxReportTokens = maxReportTokens;

@@ -28,7 +28,8 @@ const {
     selectEvidenceSources,
     collectEvidenceSourceUrls,
     buildClaimEvidenceSnapshot,
-    validateVerificationResults
+    validateVerificationResults,
+    buildRepairMessages
 } = require("../../src/services/taskReportService");
 
 process.env.TASK_REPORT_HMAC_SECRET = "test-only-report-signing-secret-32-bytes-minimum";
@@ -490,6 +491,30 @@ test("includes the exact safe validation reason when repairing malformed report 
 
     assert.equal(calls.length, 2);
     assert.match(calls[1].at(-1).content, /Final report response was not valid JSON/);
+});
+
+test("includes exact report claim bindings in the repair context", () => {
+    const messages = [{ role: "user", content: "Stored evidence" }];
+    const expectedClaimBindings = [{
+        reportSection: "findings",
+        reportIndex: 0,
+        claimText: "The platform charges a seller fee."
+    }];
+
+    const repair = buildRepairMessages(
+        messages,
+        { validationStage: "claim_validation", safeFailureCode: "invalid_claim_evidence" },
+        "{}",
+        "Claim evidence is not linked to the exact report claim.",
+        expectedClaimBindings
+    );
+
+    const context = repair.at(-1).content;
+    assert.ok(context.includes('"expectedClaimBindings"'));
+    assert.ok(context.includes('"reportSection":"findings"'));
+    assert.ok(context.includes('"reportIndex":0'));
+    assert.ok(context.includes('"claimText":"The platform charges a seller fee."'));
+    assert.match(context, /copy its exact reportSection and zero-based reportIndex/i);
 });
 
 test("repairs invalid JSON exactly once with the same stored evidence and schema", async () => {
