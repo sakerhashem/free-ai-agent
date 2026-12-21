@@ -831,7 +831,7 @@ function createTaskExecutionService({
             }
 
             executionStage = "step_execution";
-            for (const plannedStep of task.steps) {
+            const executeSelectedStep = async plannedStep => {
                 const latestTask = await readTask(taskId);
                 if (!latestTask || latestTask.status === "cancelled") {
                     return response("cancelled", taskId);
@@ -845,7 +845,7 @@ function createTaskExecutionService({
                     return response("approval_required", taskId, { stepNumber: step.stepNumber });
                 }
 
-                if (step.status === "completed") continue;
+                if (step.status === "completed") return null;
                 if (step.status === "cancelled") return response("cancelled", taskId);
                 const dependencies = step.dependsOn ?? [];
                 const incompleteDependency = dependencies.find(dependencyNumber =>
@@ -879,7 +879,7 @@ function createTaskExecutionService({
                         executeStep
                     })
                     : await executeStep(latestTask, step, workerId, leaseDurationMs);
-                if (execution.kind === "completed" || execution.kind === "already_completed") continue;
+                if (execution.kind === "completed" || execution.kind === "already_completed") return null;
                 if (execution.kind === "cancelled") return response("cancelled", taskId);
                 if (execution.kind === "lease_lost") {
                     const latest = await readTask(taskId);
@@ -935,7 +935,27 @@ function createTaskExecutionService({
                     return response("in_progress", taskId);
                 }
                 return await failTask(task, workerId, execution.error, step, execution.errorCategory);
+            };
+            let stepExecutionResult;
+            if (typeof options.orchestrateTaskSteps === "function") {
+                stepExecutionResult = await options.orchestrateTaskSteps({
+                    selectNextStep: async () => {
+                        const currentTask = await readTask(taskId);
+                        if (!currentTask || currentTask.status === "cancelled") return null;
+                        const nextStep = currentTask.steps.find(candidate => candidate.status !== "completed");
+                        return nextStep
+                            ? { id: nextStep.id, stepNumber: nextStep.stepNumber }
+                            : null;
+                    },
+                    executeSelectedStep
+                });
+            } else {
+                for (const plannedStep of task.steps) {
+                    stepExecutionResult = await executeSelectedStep(plannedStep);
+                    if (stepExecutionResult) break;
+                }
             }
+            if (stepExecutionResult) return stepExecutionResult;
 
             const finalTask = await readTask(taskId);
             if (finalTask?.status === "cancelled") return { kind: "cancelled", task: finalTask };
