@@ -60,7 +60,7 @@ function shouldSkipCheck(model, previousCheck, now) {
     const isRateLimit = previousCheck.httpStatus === 429;
     const errorText = String(previousCheck.error || "");
     const isQuotaLimit =
-        /quota|resource_exhausted|daily limit|per day|insufficient credits|no credits|billing/i.test(errorText);
+        /quota|resource_exhausted|daily[-_ ]limit|per[-_ ]day|free[-_ ]models[-_ ]per[-_ ]day|insufficient credits|no credits|billing/i.test(errorText);
 
     if (isRateLimit) {
         const cacheDuration = isQuotaLimit
