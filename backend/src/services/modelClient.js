@@ -104,34 +104,52 @@ async function sendToModelRequest(model, messages, options = {}) {
         throw new Error(`API key missing for ${provider}`);
     }
 
-    const response = await axios.post(
-        config.url,
+    const requestMessages = [
         {
-            model: id,
-            messages: [
-                {
-                    role: "system",
-                    content: systemInstruction
-                },
-                ...messages.map(message => ({
-                    role: message.role,
-                    content: message.content
-                }))
-            ],
-            max_tokens: maxTokens,
-            ...(options.responseFormat === "json_object"
-                ? { response_format: { type: "json_object" } }
-                : {})
+            role: "system",
+            content: systemInstruction
         },
-        {
-            headers: {
-                Authorization: `Bearer ${config.key}`,
-                "Content-Type": "application/json"
-            },
-            timeout: 30000,
-            ...(options.signal ? { signal: options.signal } : {})
-        }
-    );
+        ...messages.map(message => ({
+            role: message.role,
+            content: message.content
+        }))
+    ];
+    const requestConfig = {
+        headers: {
+            Authorization: `Bearer ${config.key}`,
+            "Content-Type": "application/json"
+        },
+        timeout: 30000,
+        ...(options.signal ? { signal: options.signal } : {})
+    };
+    const requestBody = enforceJsonMode => ({
+        model: id,
+        messages: requestMessages,
+        max_tokens: maxTokens,
+        ...(enforceJsonMode && options.responseFormat === "json_object"
+            ? { response_format: { type: "json_object" } }
+            : {})
+    });
+
+    let response;
+    try {
+        response = await axios.post(config.url, requestBody(true), requestConfig);
+    } catch (error) {
+        const providerMessage = error.response?.data?.error?.message ||
+            error.response?.data?.message || error.message || "";
+        const isJsonGenerationRejection =
+            options.responseFormat === "json_object" &&
+            error.response?.status === 400 &&
+            /failed to (?:validate|generate) json/i.test(providerMessage);
+
+        if (!isJsonGenerationRejection) throw error;
+
+        // Some OpenAI-compatible model/provider combinations reject constrained
+        // JSON generation even when the prompt itself requests valid JSON. Retry
+        // once without the provider mode; callers still parse and strictly
+        // validate the returned JSON before accepting any report or verifier data.
+        response = await axios.post(config.url, requestBody(false), requestConfig);
+    }
 
     const message = response.data.choices?.[0]?.message;
     const content = message?.content;
