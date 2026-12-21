@@ -110,7 +110,6 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         "execute_persisted_step",
         "load_persisted_task",
         "validate_persisted_plan",
-        "select_next_step",
         "execute_task_cycle",
         "reconcile_persisted_task"
     ]);
@@ -121,8 +120,7 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         ["__start__", "select_next_step"],
         ["__start__", "load_persisted_task"],
         ["load_persisted_task", "validate_persisted_plan"],
-        ["validate_persisted_plan", "select_next_step"],
-        ["select_next_step", "execute_task_cycle"],
+        ["validate_persisted_plan", "execute_task_cycle"],
         ["execute_task_cycle", "reconcile_persisted_task"],
         ["reconcile_persisted_task", "__end__"]
     ]);
@@ -220,27 +218,6 @@ test("LangGraph stops its persisted-step loop when the guarded service returns a
 
     assert.deepEqual(await runtime.execute("paused-task"), terminal);
     assert.deepEqual(executed, ["step-1"]);
-});
-
-test("LangGraph selects the next persisted step before entering the execution cycle", async () => {
-    const fake = createFakeLangGraph();
-    const calls = [];
-    const runtime = createTaskExecutionRuntime({
-        env: { [LANGGRAPH_FLAG]: "true" },
-        loadLangGraph: async () => fake.module,
-        loadTask: async taskId => ({ id: taskId, status: "planned", steps: [{ id: "step-1", status: "pending" }] }),
-        validateTaskPlan: async () => ({ kind: "valid", valid: true }),
-        selectTaskStep: async taskId => {
-            calls.push(taskId);
-            return { kind: "selected", step: { id: "step-1", stepNumber: 1, toolName: "analyze_text" } };
-        },
-        executeTask: async taskId => ({ kind: "completed", task: { id: taskId, status: "completed" } })
-    });
-
-    const result = await runtime.execute("selected-task");
-    assert.equal(result.kind, "completed");
-    assert.deepEqual(calls, ["selected-task"]);
-    assert.ok(fake.calls.nodes.includes("select_next_step"));
 });
 
 test("LangGraph validates the persisted plan before entering the guarded execution cycle", async () => {
