@@ -1033,8 +1033,8 @@ function createTaskExecutionService({
                 return response("completed", taskId);
             };
             return typeof options.finalizeTaskWithRuntime === "function"
-                    ? await options.finalizeTaskWithRuntime({ finalizeTask })
-                    : await finalizeTask();
+                ? await options.finalizeTaskWithRuntime({ finalizeTask })
+                : await finalizeTask();
         } catch (error) {
             const message = safeErrorMessage(error);
             const classification = classifyExternalError(error);
