@@ -45,9 +45,25 @@ function AgentOverview() {
     }, []);
 
     useEffect(() => {
-        refresh();
+        let active = true;
+        getTasks()
+            .then(result => {
+                if (!active) return;
+                setTasks(Array.isArray(result) ? result : []);
+                setError("");
+                setLastUpdated(new Date());
+            })
+            .catch(requestError => {
+                if (active) setError(requestError.message || "Could not load agent tasks.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
         const timer = window.setInterval(() => refresh(true), 15000);
-        return () => window.clearInterval(timer);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
     }, [refresh]);
 
     const metrics = useMemo(() => {
