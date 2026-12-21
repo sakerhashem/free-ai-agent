@@ -108,6 +108,7 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         "finalize_persisted_task",
         "execute_persisted_step",
         "select_next_step",
+        "execute_persisted_step",
         "load_persisted_task",
         "validate_persisted_plan",
         "execute_task_cycle",
