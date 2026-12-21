@@ -870,7 +870,15 @@ function createTaskExecutionService({
                     return await pauseForApproval(task, step, workerId);
                 }
 
-                const execution = await executeStep(latestTask, step, workerId, leaseDurationMs);
+                const execution = typeof options.executeStepWithRuntime === "function"
+                    ? await options.executeStepWithRuntime({
+                        task: latestTask,
+                        step,
+                        workerId,
+                        leaseDurationMs,
+                        executeStep
+                    })
+                    : await executeStep(latestTask, step, workerId, leaseDurationMs);
                 if (execution.kind === "completed" || execution.kind === "already_completed") continue;
                 if (execution.kind === "cancelled") return response("cancelled", taskId);
                 if (execution.kind === "lease_lost") {
