@@ -1095,8 +1095,17 @@ app.post("/api/tasks/:id/plan", aiLimiter, requireProjectTaskAccess, async (req,
 // Execute a persisted plan using only the safe task tool allowlist.
 app.post("/api/tasks/:id/execute", operationLimiter, requireProjectTaskAccess, async (req, res) => {
     try {
-        const result = await executeAgentTask(req.params.id);
+        const result = await executeAgentTask(req.params.id, { enforceNextRunAt: true });
         const task = annotateTaskIntegrity(result.task);
+        if (result.kind === "deferred") {
+            return res.status(202).json({
+                success: false,
+                deferred: true,
+                message: "Task retry is scheduled. No model request was made because its persisted cooldown has not expired.",
+                retryAt: result.retryAt || task?.nextRunAt || null,
+                task
+            });
+        }
         const responseKind = result.kind === "completed" && task?.integrity?.valid === false
             ? "integrity_error"
             : result.kind;
@@ -1130,7 +1139,7 @@ app.post("/api/tasks/:id/execute", operationLimiter, requireProjectTaskAccess, a
             return res.status(202).json({
                 success: false,
                 deferred: true,
-                message: "Temporary model-provider limit. The task and completed research are saved for retry; an active worker is required to resume it.",
+                message: "Temporary model-provider limit. The task and completed research are saved; execution is deferred until the provider retry time.",
                 retryAt: task?.nextRunAt || error.retryAt || null,
                 task
             });
@@ -1210,9 +1219,15 @@ app.post("/api/tasks/:id/retry", operationLimiter, requireProjectTaskAccess, asy
             });
         }
 
-        res.json({
+        const retryAt = result.task?.nextRunAt || null;
+        const retryIsDeferred = retryAt && new Date(retryAt).getTime() > Date.now();
+        return res.status(retryIsDeferred ? 202 : 200).json({
             success: true,
-            message: "Task reset for retry. The worker will pick it up on the next poll.",
+            deferred: Boolean(retryIsDeferred),
+            message: retryIsDeferred
+                ? "Task reset for retry, but its existing provider cooldown is preserved. It is not executable before retryAt."
+                : "Task reset for retry and is now eligible for execution. An active worker is required for automatic execution.",
+            retryAt,
             task: result.task
         });
     } catch (error) {

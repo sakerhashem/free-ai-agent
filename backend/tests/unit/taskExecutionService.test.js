@@ -732,6 +732,30 @@ test("records database failures and releases the execution lease", async () => {
     assert.match(db.state.task.error, /database step update failed/);
 });
 
+test("defers manual execution until the persisted retry time without claiming the task", async () => {
+    const now = new Date("2026-12-21T14:00:00.000Z");
+    const retryAt = new Date("2026-12-21T14:05:00.000Z");
+    const db = fakePrisma({
+        task: {
+            status: "planned",
+            nextRunAt: retryAt,
+            attempts: 0
+        }
+    });
+    let toolCalls = 0;
+    const result = await makeService(db, {
+        analyze_text: { ...textTool, execute: () => { toolCalls += 1; return { analyzed: "unexpected" }; }
+        }
+    }, { now: () => now }).executeTask("task-1", { enforceNextRunAt: true });
+
+    assert.equal(result.kind, "deferred");
+    assert.equal(result.retryAt.toISOString(), retryAt.toISOString());
+    assert.equal(db.state.task.status, "planned");
+    assert.equal(db.state.task.attempts, 0);
+    assert.equal(db.state.task.workerId, null);
+    assert.equal(toolCalls, 0);
+});
+
 test("returns a cancelled task without trying to claim it", async () => {
     const db = fakePrisma({ task: { status: "cancelled" } });
     let invoked = false;
