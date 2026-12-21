@@ -102,12 +102,13 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
     const second = await runtime.execute("task-2", { workerId: "worker-2" });
     assert.equal(first.task.status, "completed");
     assert.equal(second.task.status, "completed");
-    assert.equal(fake.calls.compiles, 3);
+    assert.equal(fake.calls.compiles, 4);
     assert.equal(fake.calls.invocations, 2);
     assert.deepEqual(fake.calls.nodes, [
         "execute_persisted_step",
         "select_next_step",
         "execute_persisted_step",
+        "finalize_persisted_task",
         "load_persisted_task",
         "validate_persisted_plan",
         "execute_task_cycle",
@@ -118,6 +119,8 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         ["__start__", "execute_persisted_step"],
         ["execute_persisted_step", "__end__"],
         ["__start__", "select_next_step"],
+        ["__start__", "finalize_persisted_task"],
+        ["finalize_persisted_task", "__end__"],
         ["__start__", "load_persisted_task"],
         ["load_persisted_task", "validate_persisted_plan"],
         ["validate_persisted_plan", "execute_task_cycle"],
@@ -132,6 +135,32 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         { taskId: "task-1", workerId: "worker-1", hasStepRuntime: true },
         { taskId: "task-2", workerId: "worker-2", hasStepRuntime: true }
     ]);
+});
+
+test("LangGraph finalization node delegates to the lease-owning task service", async () => {
+    const fake = createFakeLangGraph();
+    const calls = [];
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        loadLangGraph: async () => fake.module,
+        executeTask: async (taskId, options) => {
+            const result = await options.finalizeTaskWithRuntime({
+                finalizeTask: async () => {
+                    calls.push("finalize");
+                    return { kind: "completed", taskId };
+                }
+            });
+            return result;
+        }
+    });
+
+    assert.deepEqual(await runtime.execute("finalize-task"), {
+        kind: "completed",
+        taskId: "finalize-task"
+    });
+    assert.deepEqual(calls, ["finalize"]);
+    assert.ok(fake.calls.nodes.includes("finalize_persisted_task"));
+    assert.ok(fake.calls.edges.includes(["__start__", "finalize_persisted_task"]));
 });
 
 test("LangGraph step subgraph delegates one persisted step to the lease-fenced executor", async () => {
