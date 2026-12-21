@@ -92,12 +92,14 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
     assert.equal(fake.calls.invocations, 2);
     assert.deepEqual(fake.calls.nodes, [
         "load_persisted_task",
+        "validate_persisted_plan",
         "execute_task_cycle",
         "reconcile_persisted_task"
     ]);
     assert.deepEqual(fake.calls.edges, [
         ["__start__", "load_persisted_task"],
-        ["load_persisted_task", "execute_task_cycle"],
+        ["load_persisted_task", "validate_persisted_plan"],
+        ["validate_persisted_plan", "execute_task_cycle"],
         ["execute_task_cycle", "reconcile_persisted_task"],
         ["reconcile_persisted_task", "__end__"]
     ]);
@@ -105,6 +107,25 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         { taskId: "task-1", options: { workerId: "worker-1" } },
         { taskId: "task-2", options: { workerId: "worker-2" } }
     ]);
+});
+
+test("LangGraph validates the persisted plan before entering the guarded execution cycle", async () => {
+    const fake = createFakeLangGraph();
+    const calls = [];
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        loadLangGraph: async () => fake.module,
+        loadTask: async taskId => ({ id: taskId, status: "planned", steps: [] }),
+        validateTaskPlan: async taskId => {
+            calls.push(taskId);
+            return { kind: "valid", valid: true };
+        },
+        executeTask: async taskId => ({ kind: "completed", task: { id: taskId, status: "completed" } })
+    });
+
+    const result = await runtime.execute("validated-task");
+    assert.equal(result.kind, "completed");
+    assert.deepEqual(calls, ["validated-task"]);
 });
 
 test("LangGraph lifecycle graph returns not_found without invoking executor", async () => {
