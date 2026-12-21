@@ -205,6 +205,38 @@ test("read-only plan preflight reports dependency errors without mutating task s
     assert.equal(db.state.task.attempts, 0);
 });
 
+test("read-only step selector chooses the first eligible persisted step", async () => {
+    const steps = [
+        makeStep(1, { status: "completed", output: { analyzed: "done" } }),
+        makeStep(2, { stepNumber: 2, input: { text: "next step" } }),
+        makeStep(3, { stepNumber: 3, dependsOn: [2] })
+    ];
+    const db = fakePrisma({ steps });
+    const result = await makeService(db, { analyze_text: textTool }).selectNextTaskStep("task-1");
+
+    assert.equal(result.kind, "selected");
+    assert.deepEqual(result.step, {
+        id: "step-2",
+        stepNumber: 2,
+        toolName: "analyze_text",
+        status: "pending"
+    });
+    assert.equal(db.state.task.status, "planned");
+    assert.equal(db.state.task.attempts, 0);
+    assert.equal(db.state.steps[1].status, "pending");
+});
+
+test("read-only step selector reports completed plans without selecting a step", async () => {
+    const completedDb = fakePrisma({
+        steps: [makeStep(1, { status: "completed", output: { analyzed: "done" } })],
+        task: { status: "planned" }
+    });
+    const completed = await makeService(completedDb, { analyze_text: textTool }).selectNextTaskStep("task-1");
+    assert.equal(completed.kind, "all_steps_completed");
+    assert.equal(completed.step, null);
+    assert.equal(completedDb.state.task.attempts, 0);
+});
+
 test("executes an allowlisted step and persists output, status, and completion", async () => {
     const db = fakePrisma();
     const service = makeService(db, { analyze_text: textTool });

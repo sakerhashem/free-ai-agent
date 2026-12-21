@@ -8,6 +8,7 @@ function createTaskExecutionRuntime({
     executeTask,
     loadTask,
     validateTaskPlan,
+    selectTaskStep,
     env = process.env,
     loadLangGraph = () => import("@langchain/langgraph")
 } = {}) {
@@ -16,6 +17,9 @@ function createTaskExecutionRuntime({
     }
     if (validateTaskPlan !== undefined && typeof validateTaskPlan !== "function") {
         throw new TypeError("Task execution runtime validateTaskPlan must be a function when provided.");
+    }
+    if (selectTaskStep !== undefined && typeof selectTaskStep !== "function") {
+        throw new TypeError("Task execution runtime selectTaskStep must be a function when provided.");
     }
     if (loadTask !== undefined && typeof loadTask !== "function") {
         throw new TypeError("Task execution runtime loadTask must be a function when provided.");
@@ -59,6 +63,7 @@ function createTaskExecutionRuntime({
                     options: Annotation(),
                     taskBefore: Annotation(),
                     planValidation: Annotation(),
+                    selectedStep: Annotation(),
                     execution: Annotation(),
                     taskAfter: Annotation()
                 });
@@ -72,6 +77,12 @@ function createTaskExecutionRuntime({
                             return { planValidation: null };
                         }
                         return { planValidation: await validateTaskPlan(state.taskId) };
+                    })
+                    .addNode("select_next_step", async state => {
+                        if (!selectTaskStep || !state.taskBefore || state.taskBefore.status === "cancelled") {
+                            return { selectedStep: null };
+                        }
+                        return { selectedStep: await selectTaskStep(state.taskId) };
                     })
                     .addNode("execute_task_cycle", async state => {
                         if (loadTask && !state.taskBefore) {
@@ -96,7 +107,8 @@ function createTaskExecutionRuntime({
                     })
                     .addEdge(START, "load_persisted_task")
                     .addEdge("load_persisted_task", "validate_persisted_plan")
-                    .addEdge("validate_persisted_plan", "execute_task_cycle")
+                    .addEdge("validate_persisted_plan", "select_next_step")
+                    .addEdge("select_next_step", "execute_task_cycle")
                     .addEdge("execute_task_cycle", "reconcile_persisted_task")
                     .addEdge("reconcile_persisted_task", END)
                     .compile();
