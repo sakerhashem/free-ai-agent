@@ -174,6 +174,37 @@ const textTool = {
     }
 };
 
+test("read-only plan preflight accepts valid plans and rejects invalid tool configuration", async () => {
+    const validDb = fakePrisma();
+    const valid = await makeService(validDb, { analyze_text: textTool }).validateTaskPlan("task-1");
+    assert.equal(valid.kind, "valid");
+    assert.equal(valid.valid, true);
+    assert.equal(validDb.state.task.status, "planned");
+    assert.equal(validDb.state.task.attempts, 0);
+
+    const invalidDb = fakePrisma({ steps: [makeStep(1, { toolName: "shell" })] });
+    const invalid = await makeService(invalidDb, {}).validateTaskPlan("task-1");
+    assert.equal(invalid.kind, "invalid");
+    assert.equal(invalid.valid, false);
+    assert.match(invalid.error, /not allowed/i);
+    assert.equal(invalidDb.state.task.status, "planned");
+    assert.equal(invalidDb.state.task.attempts, 0);
+});
+
+test("read-only plan preflight reports dependency errors without mutating task state", async () => {
+    const steps = [
+        makeStep(1, { stepNumber: 1 }),
+        makeStep(2, { stepNumber: 2, dependsOn: [3] })
+    ];
+    const db = fakePrisma({ steps });
+    const result = await makeService(db, { analyze_text: textTool }).validateTaskPlan("task-1");
+
+    assert.equal(result.kind, "invalid");
+    assert.match(result.error, /dependency/i);
+    assert.equal(db.state.task.status, "planned");
+    assert.equal(db.state.task.attempts, 0);
+});
+
 test("executes an allowlisted step and persists output, status, and completion", async () => {
     const db = fakePrisma();
     const service = makeService(db, { analyze_text: textTool });
