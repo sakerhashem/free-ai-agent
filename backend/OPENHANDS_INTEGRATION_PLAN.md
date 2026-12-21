@@ -1,0 +1,146 @@
+# OpenHands integration plan
+
+**Status:** Proposed architecture for a non-production proof of concept  
+**Decision owner:** Free AI Agent backend  
+**Related decision:** [Agent orchestration ADR](./AGENT_ORCHESTRATION_ADR.md)
+
+## 1. Why OpenHands, and where it fits
+
+The OpenHands Software Agent SDK is a software-agent runtime, not a replacement for the Free AI Agent task platform or a general-purpose web-research engine.
+
+Use it only for task steps that genuinely require a controlled software workspace, such as:
+- creating or editing files in a task workspace;
+- running bounded development or data-processing commands;
+- operating tools that require a sandboxed terminal or workspace.
+
+Keep ordinary web research on the existing validated `web_search`, `web_extract`, and `analyze_text` tools. Do not route every task through OpenHands.
+
+The upstream SDK currently provides Python, TypeScript, and REST APIs. Its Agent Server exposes HTTP and WebSocket APIs and can separate the application backend from the agent runtime. Remote workspaces can use Docker or other supported workspace implementations. See the upstream references below.
+
+## 2. Target topology
+
+```text
+Existing Node.js worker
+  -> LangGraph task graph
+    -> existing task/step validation and approval gates
+      -> OpenHands adapter (Node.js HTTP client)
+        -> private OpenHands Agent Server (Python)
+          -> one isolated workspace per approved execution
+```
+
+Ownership remains unchanged:
+
+| Concern | Owner |
+| --- | --- |
+| Task identity, plan, step status, approvals, events, final report | Free AI Agent / Prisma |
+| Scheduling, leases, heartbeats, retries, cancellation | Existing task worker and execution service |
+| Graph routing and orchestration | LangGraph JS |
+| Workspace-scoped software-agent actions | OpenHands |
+| Tool permissions, network policy, approval decision | Free AI Agent policy layer |
+
+OpenHands must not create or schedule Free AI Agent tasks, own task leases, update Prisma task status, or decide that a Free AI Agent task is complete.
+
+## 3. Service boundary
+
+The first integration should use the OpenHands Agent Server API rather than embedding the Python SDK inside the Node.js backend.
+
+The Node adapter should expose a narrow internal interface, independent of upstream endpoint details:
+
+- `startExecution({ taskId, stepId, instructions, workspaceProfile })`
+- `getExecution(executionId)`
+- `cancelExecution(executionId)`
+- `healthCheck()`
+
+The adapter must:
+- use a configured private base URL and a server-side API key;
+- apply connection and overall execution timeouts;
+- validate request and response schemas and cap response/event sizes;
+- map upstream states into a small allowlisted set of internal states;
+- treat network errors and server failures as transient only through the existing retry policy;
+- return structured artifacts and a concise result, not arbitrary server internals;
+- never accept a caller-supplied server URL, shell command, workspace path, or credential.
+
+Do not assume exact upstream REST paths or payloads in the adapter until they are verified against the pinned Agent Server version's OpenAPI schema.
+
+## 4. Isolation and security requirements
+
+The Agent Server must not be exposed as an unauthenticated public service.
+
+Required before any real execution:
+- Run Agent Server on a private network, not on the public application API.
+- Configure `OH_SESSION_API_KEYS_0` (or the documented equivalent) and send it only in `X-Session-API-Key`.
+- Configure a stable, secret `OH_SECRET_KEY`; keep it out of source control and logs.
+- Use an isolated Docker-backed workspace for each execution; do not use the Agent Server host's local workspace for untrusted task content.
+- Set CPU, memory, disk, process, wall-clock, and output-size limits.
+- Deny host mounts, Docker socket access, privileged containers, and ambient backend credentials.
+- Restrict outbound network access to explicitly approved destinations; do not allow arbitrary internal/private-network access or cloud metadata endpoints.
+- Pass only task-scoped, short-lived credentials when strictly required; never pass provider master keys or the Free AI Agent database URL into a workspace.
+- Require explicit Free AI Agent approval before consequential external actions, publishing, account changes, purchases, or deletion.
+- Record an auditable execution ID and correlate it with the existing task ID and step ID.
+
+A container is not automatically a sufficient security boundary. The deployment must be reviewed for container hardening, network policy, resource limits, and isolation between concurrent workspaces.
+
+## 5. Persistence, retries, and recovery
+
+Prisma remains the durable source of truth. Before enabling the adapter, design a durable mapping between a Free AI Agent step and its OpenHands execution ID. A worker restart must be able to query or cancel the same upstream execution rather than unknowingly launch a duplicate.
+
+Required behavior:
+- Persist the upstream execution identifier before treating a start request as accepted.
+- Make start requests idempotent using a stable task/step execution key where the pinned API supports it; otherwise implement a guarded create-and-reconcile protocol.
+- Reconcile an existing upstream execution before starting a replacement after a timeout or worker restart.
+- Do not mark a step completed until the existing service validates and persists its output.
+- On cancellation or lease loss, stop or safely detach the upstream execution and prevent stale results from being committed.
+- Keep attempt counters and retry scheduling under the existing service.
+- Store only bounded, validated output and artifact references in Prisma; large files need an explicit storage design.
+
+No second task database or LangGraph checkpoint database is introduced in this phase.
+
+## 6. Phased implementation
+
+### Phase 0 — architecture and compatibility (this document)
+- [x] Confirm the upstream SDK supports Python, TypeScript, and REST integration.
+- [x] Confirm Agent Server provides HTTP/WebSocket separation and API-key authentication.
+- [x] Define ownership, isolation, persistence, and approval boundaries.
+- [ ] Pin a specific OpenHands Agent Server release and review its OpenAPI schema, license, container image, and supported workspace backend.
+- [ ] Select a hosting environment that supports isolated Docker workspaces; do not assume the existing Render backend can host Docker workloads.
+
+### Phase 1 — adapter contract tests, no live agent
+- [ ] Add a disabled-by-default Node adapter with injected HTTP transport.
+- [ ] Test authentication headers, schema validation, timeouts, size limits, cancellation, and upstream error mapping using a mock server.
+- [ ] Add no new task tool to the production allowlist yet.
+- [ ] Keep all existing task execution on the current tools.
+
+### Phase 2 — isolated local proof of concept
+- [ ] Run a pinned Agent Server locally on a private interface with authentication and a Docker workspace.
+- [ ] Use a dedicated test task and an explicit task/step ID allowlist.
+- [ ] Start with a harmless file-generation task in a disposable workspace.
+- [ ] Verify restart reconciliation, duplicate-start prevention, cancellation, output limits, and cleanup.
+- [ ] Confirm no host files, production credentials, or unrestricted network access are available to the workspace.
+
+### Phase 3 — controlled integration
+- [ ] Add one explicitly gated OpenHands-backed step type.
+- [ ] Keep the feature flag off by default and restrict it to newly created test tasks.
+- [ ] Keep Prisma, the worker, approval policy, report validation, and retries authoritative.
+- [ ] Compare failure/recovery behavior with the existing execution path before expanding scope.
+
+### Phase 4 — production evaluation
+- [ ] Complete threat modelling, operational monitoring, resource/cost estimates, and incident/revocation procedures.
+- [ ] Obtain explicit approval before deploying or enabling any production execution.
+- [ ] Roll out only to a narrow task category with a tested kill switch.
+
+## 7. Explicit non-goals
+
+- No OpenHands deployment or dependency added to the current backend in this documentation milestone.
+- No automatic worker startup or production feature-flag change.
+- No arbitrary shell, browser, filesystem, or network tool exposed to normal tasks.
+- No replacement of the existing planner, worker, Prisma models, tool registry, report pipeline, or provider router.
+- No execution or retry of existing production tasks.
+- No use of OpenHands as a general web-research substitute.
+
+## 8. Upstream references
+
+- OpenHands Software Agent SDK: https://github.com/OpenHands/software-agent-sdk
+- SDK documentation: https://docs.openhands.dev/sdk
+- Agent Server architecture and security: https://docs.openhands.dev/sdk/arch/agent-server
+- Agent Server API documentation is exposed by the pinned server at `/docs`; verify the OpenAPI contract against the exact release before implementing the adapter.
+- Docker sandbox guide: https://docs.openhands.dev/sdk/guides/agent-server/docker-sandbox
