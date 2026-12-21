@@ -978,58 +978,63 @@ function createTaskExecutionService({
                 );
             }
 
-            // Step outputs are already durable. Only finalize after the report is generated;
-            // on a retry, reuse a report that may have been stored before an interrupted finalize.
-            executionStage = "report_generation";
-            const reusedReport = finalTask.result?.format === REPORT_FORMAT_V2 &&
-                finalTask.result?.taskId === finalTask.id &&
-                isValidFinalReport(finalTask.result, finalTask.steps, finalTask);
-            const report = reusedReport
-                ? finalTask.result
-                : await createReport(finalTask, finalTask.steps);
-            executionStage = "report_validation";
-            if ((!reusedReport &&
-                    (report?.format !== REPORT_FORMAT_V2 || report?.taskId !== finalTask.id)) ||
-                !isValidFinalReport(report, finalTask.steps, finalTask)) {
-                const error = new Error("Final report is incomplete; task cannot be completed.");
-                error.errorCategory = "permanent";
-                error.service = "task_report_output";
-                throw error;
-            }
-            const completedPlan = finalTask.plan && Array.isArray(finalTask.plan.steps)
-                ? {
-                    ...finalTask.plan,
-                    steps: finalTask.plan.steps.map(planStep => {
-                        const persistedStep = finalTask.steps.find(
-                            step => step.stepNumber === planStep.stepNumber
-                        );
-                        return persistedStep
-                            ? { ...planStep, status: persistedStep.status }
-                            : planStep;
-                    })
+            const finalizeTask = async () => {
+                // Step outputs are already durable. On retries, reuse a valid report
+                // left by an interrupted finalization attempt.
+                executionStage = "report_generation";
+                const reusedReport = finalTask.result?.format === REPORT_FORMAT_V2 &&
+                    finalTask.result?.taskId === finalTask.id &&
+                    isValidFinalReport(finalTask.result, finalTask.steps, finalTask);
+                const report = reusedReport
+                    ? finalTask.result
+                    : await createReport(finalTask, finalTask.steps);
+                executionStage = "report_validation";
+                if ((!reusedReport &&
+                        (report?.format !== REPORT_FORMAT_V2 || report?.taskId !== finalTask.id)) ||
+                    !isValidFinalReport(report, finalTask.steps, finalTask)) {
+                    const error = new Error("Final report is incomplete; task cannot be completed.");
+                    error.errorCategory = "permanent";
+                    error.service = "task_report_output";
+                    throw error;
                 }
-                : finalTask.plan;
-            executionStage = "result_persistence";
-            const finalized = await prismaClient.agentTask.updateMany({
-                where: { id: taskId, status: "running", workerId, leaseExpiresAt: { gt: now() } },
-                data: {
-                    result: report,
-                    plan: completedPlan,
-                    status: "completed",
-                    progress: 100,
-                    completedAt: now(),
-                    workerId: null,
-                    leaseExpiresAt: null,
-                    error: null
+                const completedPlan = finalTask.plan && Array.isArray(finalTask.plan.steps)
+                    ? {
+                        ...finalTask.plan,
+                        steps: finalTask.plan.steps.map(planStep => {
+                            const persistedStep = finalTask.steps.find(
+                                step => step.stepNumber === planStep.stepNumber
+                            );
+                            return persistedStep
+                                ? { ...planStep, status: persistedStep.status }
+                                : planStep;
+                        })
+                    }
+                    : finalTask.plan;
+                executionStage = "result_persistence";
+                const finalized = await prismaClient.agentTask.updateMany({
+                    where: { id: taskId, status: "running", workerId, leaseExpiresAt: { gt: now() } },
+                    data: {
+                        result: report,
+                        plan: completedPlan,
+                        status: "completed",
+                        progress: 100,
+                        completedAt: now(),
+                        workerId: null,
+                        leaseExpiresAt: null,
+                        error: null
+                    }
+                });
+                if (finalized.count !== 1) {
+                    const current = await readTask(taskId);
+                    if (current?.status === "cancelled") return { kind: "cancelled", task: current };
+                    return { kind: "in_progress", task: current };
                 }
-            });
-            if (finalized.count !== 1) {
-                const current = await readTask(taskId);
-                if (current?.status === "cancelled") return { kind: "cancelled", task: current };
-                return { kind: "in_progress", task: current };
-            }
-            await createTaskEvent(taskId, "task_completed", "Task completed successfully.", undefined, prismaClient);
-            return response("completed", taskId);
+                await createTaskEvent(taskId, "task_completed", "Task completed successfully.", undefined, prismaClient);
+                return response("completed", taskId);
+            };
+            return typeof options.finalizeTaskWithRuntime === "function"
+                ? await options.finalizeTaskWithRuntime({ finalizeTask })
+                : await finalizeTask();
         } catch (error) {
             const message = safeErrorMessage(error);
             const classification = classifyExternalError(error);
