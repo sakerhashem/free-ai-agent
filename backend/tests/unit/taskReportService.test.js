@@ -2448,3 +2448,54 @@ test("validateAllClaims rejects claim text that does not exactly match a report 
         /Claim evidence is not linked to the exact report claim/
     );
 });
+
+
+test("keeps full research outputs out of the report prompt while retaining retrieved evidence", () => {
+    const messages = buildEvidenceMessages(
+        {
+            title: "Belgian marketplace research",
+            description: "Compare seller fees and buyer protection."
+        },
+        [
+            {
+                stepNumber: 1,
+                title: "Search 2dehands",
+                toolName: "web_search",
+                output: {
+                    query: "2dehands seller fees",
+                    results: [{
+                        title: "Search result title",
+                        url: "https://example.test/2dehands",
+                        snippet: "Duplicate search snippet must not enter the report prompt."
+                    }]
+                }
+            },
+            {
+                stepNumber: 2,
+                title: "Analyze 2dehands",
+                toolName: "analyze_text",
+                output: {
+                    wordCount: 400,
+                    characterCount: 2500,
+                    keyTerms: [{ term: "seller", count: 20 }]
+                }
+            }
+        ],
+        [],
+        [{
+            title: "Official seller fees",
+            url: "https://example.test/2dehands",
+            status: "retrieved",
+            qualityStatus: "relevant",
+            text: "The official retrieved page states that private listings are free."
+        }]
+    );
+    const prompt = messages.map(message => message.content).join("\\n");
+
+    assert.match(prompt, /Completed research step/);
+    assert.match(prompt, /2dehands seller fees/);
+    assert.match(prompt, /The official retrieved page states that private listings are free/);
+    assert.doesNotMatch(prompt, /Duplicate search snippet must not enter/);
+    assert.doesNotMatch(prompt, /"wordCount":400/);
+    assert.doesNotMatch(prompt, /"keyTerms"/);
+});
