@@ -149,6 +149,7 @@ function createTaskWorker({
     const executionRuntime = createTaskExecutionRuntime({
         executeTask,
         validateTaskPlan: executeTask === executeAgentTask ? executeAgentTask.validateTaskPlan : undefined,
+        selectTaskStep: executeTask === executeAgentTask ? executeAgentTask.selectNextTaskStep : undefined,
         loadTask: taskId => prismaClient.agentTask.findUnique({
             where: { id: taskId },
             include: { steps: { orderBy: { stepNumber: "asc" } } }
