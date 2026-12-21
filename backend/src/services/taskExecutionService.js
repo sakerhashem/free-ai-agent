@@ -578,6 +578,13 @@ function createTaskExecutionService({
         let task = await readTask(taskId);
         if (!task) return { kind: "not_found", task: null };
         if (task.status === "cancelled") return { kind: "cancelled", task };
+        const enforceNextRunAt = options.enforceNextRunAt === true || options.respectNextRunAt === true;
+        const scheduledRetryAt = task.nextRunAt instanceof Date
+            ? task.nextRunAt
+            : new Date(task.nextRunAt || 0);
+        if (enforceNextRunAt && scheduledRetryAt > now()) {
+            return { kind: "deferred", task, retryAt: scheduledRetryAt };
+        }
         if (task.status === "completed") {
             const integrityError = getCompletedTaskIntegrityError(task);
             return integrityError
@@ -651,7 +658,7 @@ function createTaskExecutionService({
                 id: task.id,
                 ...(respectNextRunAt ? { autoRun: true } : {}),
                 ...(startsExecutionBudget ? {} : { attempts: { lt: maxTaskAttempts } }),
-                ...(respectNextRunAt ? { nextRunAt: { lte: now() } } : {}),
+                ...(enforceNextRunAt ? { nextRunAt: { lte: now() } } : {}),
                 OR: [
                     { status: { in: ["planned", "execution_failed", "awaiting_approval"] } },
                     {
