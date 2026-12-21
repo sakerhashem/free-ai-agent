@@ -6,11 +6,15 @@ function isLangGraphRuntimeEnabled(env = process.env) {
 
 function createTaskExecutionRuntime({
     executeTask,
+    loadTask,
     env = process.env,
     loadLangGraph = () => import("@langchain/langgraph")
 } = {}) {
     if (typeof executeTask !== "function") {
         throw new TypeError("Task execution runtime requires an executeTask function.");
+    }
+    if (loadTask !== undefined && typeof loadTask !== "function") {
+        throw new TypeError("Task execution runtime loadTask must be a function when provided.");
     }
 
     if (!isLangGraphRuntimeEnabled(env)) {
@@ -49,22 +53,46 @@ function createTaskExecutionRuntime({
                 const State = Annotation.Root({
                     taskId: Annotation(),
                     options: Annotation(),
-                    execution: Annotation()
+                    taskBefore: Annotation(),
+                    execution: Annotation(),
+                    taskAfter: Annotation()
                 });
 
                 return new StateGraph(State)
-                    .addNode("execute_existing_task", async state => ({
-                        execution: await executeTask(state.taskId, state.options)
+                    .addNode("load_persisted_task", async state => ({
+                        taskBefore: loadTask ? await loadTask(state.taskId) : null
                     }))
-                    .addEdge(START, "execute_existing_task")
-                    .addEdge("execute_existing_task", END)
+                    .addNode("execute_task_cycle", async state => {
+                        if (loadTask && !state.taskBefore) {
+                            return { execution: { kind: "not_found", task: null } };
+                        }
+                        if (state.taskBefore?.status === "cancelled") {
+                            return { execution: { kind: "cancelled", task: state.taskBefore } };
+                        }
+                        return {
+                            execution: await executeTask(state.taskId, state.options)
+                        };
+                    })
+                    .addNode("reconcile_persisted_task", async state => {
+                        if (!loadTask || !state.execution || state.execution.kind === "not_found") {
+                            return { taskAfter: state.taskBefore };
+                        }
+                        const taskAfter = await loadTask(state.taskId);
+                        const execution = taskAfter && Object.hasOwn(state.execution, "task")
+                            ? { ...state.execution, task: taskAfter }
+                            : state.execution;
+                        return { taskAfter, execution };
+                    })
+                    .addEdge(START, "load_persisted_task")
+                    .addEdge("load_persisted_task", "execute_task_cycle")
+                    .addEdge("execute_task_cycle", "reconcile_persisted_task")
+                    .addEdge("reconcile_persisted_task", END)
                     .compile();
             }).catch(error => {
                 graphPromise = null;
                 throw error;
             });
         }
-
         return graphPromise;
     }
 
@@ -74,7 +102,6 @@ function createTaskExecutionRuntime({
             if (typeof taskId !== "string" || !taskId.trim()) {
                 throw new TypeError("LangGraph task execution requires a task id.");
             }
-
             const graph = await getGraph();
             const state = await graph.invoke({ taskId, options });
             if (!state || !Object.hasOwn(state, "execution")) {
