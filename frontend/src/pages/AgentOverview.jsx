@@ -136,7 +136,7 @@ function AgentOverview() {
                                         {status.warning && <p className="agent-integrity-warning">{status.warning}</p>}
                                         {task.error && <p className="agent-task-error">{task.error}</p>}
                                     </div>
-                                    <Link className="agent-task-open" to="/tasks">Manage task <span aria-hidden="true">→</span></Link>
+                                    <Link className="agent-task-open" to="/tasks" state={{ taskId: task.id }}>Manage task <span aria-hidden="true">→</span></Link>
                                 </article>
                             );
                         })}
