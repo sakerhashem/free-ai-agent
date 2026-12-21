@@ -58,6 +58,30 @@ function createTaskExecutionRuntime({
                     throw new TypeError("The installed LangGraph package does not expose the expected StateGraph API.");
                 }
 
+                // The task service retains ownership of the task lease and all
+                // persistence/retry decisions. It delegates each actual tool step
+                // through this compiled LangGraph subgraph while that lease is held.
+                const StepState = Annotation.Root({
+                    task: Annotation(),
+                    step: Annotation(),
+                    workerId: Annotation(),
+                    leaseDurationMs: Annotation(),
+                    executeStep: Annotation(),
+                    execution: Annotation()
+                });
+                const stepGraph = new StateGraph(StepState)
+                    .addNode("execute_persisted_step", async state => ({
+                        execution: await state.executeStep(
+                            state.task,
+                            state.step,
+                            state.workerId,
+                            state.leaseDurationMs
+                        )
+                    }))
+                    .addEdge(START, "execute_persisted_step")
+                    .addEdge("execute_persisted_step", END)
+                    .compile();
+
                 const State = Annotation.Root({
                     taskId: Annotation(),
                     options: Annotation(),
@@ -91,8 +115,12 @@ function createTaskExecutionRuntime({
                         if (state.taskBefore?.status === "cancelled") {
                             return { execution: { kind: "cancelled", task: state.taskBefore } };
                         }
+                        const executeStepWithRuntime = stepContext => stepGraph.invoke(stepContext);
                         return {
-                            execution: await executeTask(state.taskId, state.options)
+                            execution: await executeTask(state.taskId, {
+                                ...state.options,
+                                executeStepWithRuntime
+                            })
                         };
                     })
                     .addNode("reconcile_persisted_task", async state => {
