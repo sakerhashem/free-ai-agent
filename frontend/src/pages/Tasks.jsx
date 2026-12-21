@@ -243,7 +243,12 @@ function Tasks() {
         if (!selectedId) return undefined;
 
         let active = true;
+        let requestInFlight = false;
         const loadSelectedTask = async () => {
+            // A slow request must not overlap the next polling tick and later
+            // overwrite a newer snapshot with stale task state.
+            if (!active || requestInFlight) return;
+            requestInFlight = true;
             try {
                 const latestTask = await getTask(selectedId);
                 if (!active) return;
@@ -254,6 +259,8 @@ function Tasks() {
                 setError("");
             } catch (fetchError) {
                 if (active) setError(fetchError.message);
+            } finally {
+                requestInFlight = false;
             }
         };
 
