@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { createTask, getTask, getTasks, planTask, executeTask, approveTask, requireStepApproval, approveTaskStep, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
@@ -125,6 +126,7 @@ function ClaimEvidenceDetails({ claim }) {
 }
 
 function Tasks() {
+    const location = useLocation();
     const [tasks, setTasks] = useState([]);
     const [selectedId, setSelectedId] = useState("");
     const [selectedTask, setSelectedTask] = useState(null);
@@ -195,6 +197,13 @@ function Tasks() {
     }, [selectedId]);
 
     useEffect(() => { getProjects().then(setProjects).catch(() => setProjects([])); }, []);
+
+    useEffect(() => {
+        const requestedTaskId = location.state?.taskId;
+        if (requestedTaskId && tasks.some(task => task.id === requestedTaskId)) {
+            setSelectedId(requestedTaskId);
+        }
+    }, [location.state, tasks]);
 
     useEffect(() => {
         let active = true;
