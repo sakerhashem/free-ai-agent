@@ -1125,6 +1125,17 @@ app.post("/api/tasks/:id/execute", operationLimiter, requireProjectTaskAccess, a
             ...(result.stepNumber ? { stepNumber: result.stepNumber } : {})
         });
     } catch (error) {
+        if (error?.deferred === true) {
+            const task = annotateTaskIntegrity(await getAgentTask(req.params.id));
+            return res.status(202).json({
+                success: false,
+                deferred: true,
+                message: "Temporary model-provider limit. The task and completed research are saved for retry; an active worker is required to resume it.",
+                retryAt: task?.nextRunAt || error.retryAt || null,
+                task
+            });
+        }
+
         logger.error("Failed to execute agent task", { taskId: req.params.id, error });
         return res.status(500).json({
             success: false,

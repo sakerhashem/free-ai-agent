@@ -950,6 +950,11 @@ function createTaskExecutionService({
                     error: persistenceError
                 });
             }
+            if (deferReportFailure) {
+                // Let API callers distinguish a durable retry deferral from an unexpected execution error.
+                error.deferred = true;
+                error.retryAt = reportRetryAt;
+            }
             loggerInstance.error("Task execution failed", {
                 taskId,
                 stage: executionStage,
