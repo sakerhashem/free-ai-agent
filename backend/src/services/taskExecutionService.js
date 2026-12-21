@@ -569,6 +569,39 @@ function createTaskExecutionService({
         return { kind: "failed", error: "Step attempts exhausted.", step };
     }
 
+    // Read-only plan preflight used by the LangGraph validation node. The
+    // execution path repeats these checks after acquiring its lease to avoid
+    // trusting a potentially stale preflight snapshot.
+    async function validateTaskPlan(taskId) {
+        if (typeof taskId !== "string" || !taskId.trim()) {
+            throw new TypeError("An existing task id is required.");
+        }
+        const task = await readTask(taskId);
+        if (!task) return { kind: "not_found", valid: false, task: null };
+        if (task.status === "cancelled") return { kind: "cancelled", valid: false, task };
+        if (task.status === "completed") return { kind: "already_completed", valid: true, task };
+        if (!Array.isArray(task.steps) || task.steps.length === 0) {
+            return { kind: "invalid", valid: false, task, error: "Task has no persisted plan steps." };
+        }
+        const dependencyError = getStepDependencyError(task.steps);
+        if (dependencyError) return { kind: "invalid", valid: false, task, error: dependencyError };
+        for (const step of task.steps) {
+            if (step.status === "completed") continue;
+            try {
+                prepareToolInput(step, task);
+            } catch (error) {
+                return {
+                    kind: "invalid",
+                    valid: false,
+                    task,
+                    stepNumber: step.stepNumber,
+                    error: safeErrorMessage(error)
+                };
+            }
+        }
+        return { kind: "valid", valid: true, task };
+    }
+
     async function executeTask(taskOrId, options = {}) {
         const taskId = typeof taskOrId === "string" ? taskOrId : taskOrId?.id;
         if (typeof taskId !== "string" || !taskId) {
@@ -990,7 +1023,7 @@ function createTaskExecutionService({
         }
     }
 
-    return { executeTask };
+    return { executeTask, validateTaskPlan };
 }
 
 const defaultExecutionService = createTaskExecutionService();
@@ -1001,3 +1034,4 @@ module.exports.LEASE_DURATION_MS = LEASE_DURATION_MS;
 module.exports.buildAnalysisText = buildAnalysisText;
 module.exports.MAX_ANALYSIS_INPUT_CHARS = MAX_ANALYSIS_INPUT_CHARS;
 module.exports.getStepDependencyError = getStepDependencyError;
+module.exports.validateTaskPlan = defaultExecutionService.validateTaskPlan;
