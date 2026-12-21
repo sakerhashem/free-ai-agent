@@ -118,6 +118,7 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
     assert.deepEqual(fake.calls.edges, [
         ["__start__", "execute_persisted_step"],
         ["execute_persisted_step", "__end__"],
+        ["__start__", "select_next_step"],
         ["__start__", "load_persisted_task"],
         ["load_persisted_task", "validate_persisted_plan"],
         ["validate_persisted_plan", "select_next_step"],
