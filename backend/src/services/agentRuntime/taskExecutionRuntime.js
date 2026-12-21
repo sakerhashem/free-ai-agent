@@ -54,6 +54,21 @@ function createTaskExecutionRuntime({
                     throw new TypeError("The installed LangGraph package does not expose the expected StateGraph API.");
                 }
 
+                // Report generation and final persistence are orchestrated as a
+                // separate graph phase. The callback remains inside the task service,
+                // which owns report validation, lease fencing and database writes.
+                const FinalizationState = Annotation.Root({
+                    finalizeTask: Annotation(),
+                    finalizationResult: Annotation()
+                });
+                const finalizationGraph = new StateGraph(FinalizationState)
+                    .addNode("finalize_persisted_task", async state => ({
+                        finalizationResult: await state.finalizeTask()
+                    }))
+                    .addEdge(START, "finalize_persisted_task")
+                    .addEdge("finalize_persisted_task", END)
+                    .compile();
+
                 // The task service retains ownership of the task lease and all
                 // persistence/retry decisions. It delegates each actual tool step
                 // through this compiled LangGraph subgraph while that lease is held.
@@ -136,7 +151,9 @@ function createTaskExecutionRuntime({
                             execution: await executeTask(state.taskId, {
                                 ...state.options,
                                 executeStepWithRuntime,
-                                orchestrateTaskSteps
+                                orchestrateTaskSteps,
+                                finalizeTaskWithRuntime: context => finalizationGraph.invoke(context)
+                                    .then(finalizationState => finalizationState.finalizationResult)
                             })
                         };
                     })
