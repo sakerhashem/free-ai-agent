@@ -1154,7 +1154,7 @@ function validateVerificationResults(candidates, results, sourceMap, content) {
                 continue;
             }
 
-            const key = `${evidenceQuote.sourceUrl}\\u0000${normalizedQuote}`;
+            const key = `${evidenceQuote.sourceUrl}\u0000${normalizedQuote}`;
             if (seenQuotes.has(key)) {
                 throw new Error("Claim verifier returned duplicate quotes within one claim.");
             }
