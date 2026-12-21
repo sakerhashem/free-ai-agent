@@ -88,6 +88,34 @@ test("LangGraph runtime delegates execution through one compiled graph and reuse
     ]);
 });
 
+
+test("real installed LangGraph package compiles and invokes the feature-flagged runtime", async () => {
+    const executions = [];
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        executeTask: async (taskId, options) => {
+            executions.push({ taskId, options });
+            return { kind: "completed", taskId };
+        }
+    });
+
+    assert.equal(runtime.kind, "langgraph");
+    assert.deepEqual(await runtime.execute("real-package-task", {
+        workerId: "real-package-worker",
+        leaseDurationMs: 120000
+    }), {
+        kind: "completed",
+        taskId: "real-package-task"
+    });
+    assert.deepEqual(executions, [{
+        taskId: "real-package-task",
+        options: {
+            workerId: "real-package-worker",
+            leaseDurationMs: 120000
+        }
+    }]);
+});
+
 test("LangGraph runtime rejects invalid task ids before invoking the graph", async () => {
     const runtime = createTaskExecutionRuntime({
         env: { [LANGGRAPH_FLAG]: "true" },
