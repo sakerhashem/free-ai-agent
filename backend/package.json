@@ -17,16 +17,18 @@
     "prisma": "^6.19.3"
   },
   "dependencies": {
+    "@langchain/core": "1.5.6",
+    "@langchain/langgraph": "1.8.1",
     "@prisma/client": "^6.19.3",
     "axios": "^1.22.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
+    "exceljs-community": "^5.3.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
-    "node-cron": "^4.6.0",
-    "exceljs-community": "^5.3.0",
     "mammoth": "^1.13.1",
+    "node-cron": "^4.6.0",
     "pdf-parse": "^2.4.5",
     "tesseract.js": "^7.0.0"
   },
@@ -34,5 +36,10 @@
     "@prisma/client@6.19.3": true,
     "@prisma/engines@6.19.3": true,
     "prisma@6.19.3": true
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.1",
+    "minimatch": "11.0.10"
   }
 }
