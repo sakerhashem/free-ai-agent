@@ -45,6 +45,21 @@ test("keeps explicit quota and billing failures cached for the long cooldown", (
     );
 });
 
+test("recognizes OpenRouter free-models-per-day quota errors as long cooldowns", () => {
+    const model = { provider: "OpenRouter", id: "openrouter/free" };
+    const now = 1_000_000;
+    const error = "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day";
+
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ error, ageMs: QUOTA_LIMIT_CACHE_DURATION - 1 }), now),
+        true
+    );
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ error, ageMs: QUOTA_LIMIT_CACHE_DURATION + 1 }), now),
+        false
+    );
+});
+
 test("retains the healthy model cache duration", () => {
     const model = { provider: "Gemini", id: "models/model-a" };
     const now = 1_000_000;
