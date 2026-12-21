@@ -858,8 +858,10 @@ test("defers report generation when every free model is in provider cooldown", a
         createReport: async () => { throw cooldownError; }
     });
 
-    await assert.rejects(service.executeTask("task-1"), /temporarily unavailable/);
+    const deferredError = await assert.rejects(service.executeTask("task-1"), /temporarily unavailable/);
 
+    assert.equal(deferredError.deferred, true);
+    assert.equal(deferredError.retryAt.getTime(), db.state.task.nextRunAt.getTime());
     assert.equal(db.state.task.status, "execution_failed");
     assert.equal(db.state.task.attempts, 2);
     assert.ok(db.state.task.nextRunAt.getTime() > clock.getTime());
