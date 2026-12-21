@@ -1036,6 +1036,37 @@ test("generation and persistence validation accept identical claimEvidence", () 
     ), /duplicate quotes/);
 });
 
+test("downgrades verifier assessments when a returned quote is absent from the source", () => {
+    const candidates = validateAllClaims(claimReport(), claimSources());
+    const content = {
+        findings: ["Seller fees are documented."],
+        comparisons: [],
+        conclusions: []
+    };
+
+    const validated = validateVerificationResults(
+        candidates,
+        [{
+            claimId: "C1",
+            sourceAssessments: [{ sourceUrl: CLAIM_URL, status: "supported" }],
+            evidenceQuotes: [{
+                sourceUrl: CLAIM_URL,
+                quote: "This fabricated sentence does not occur in the retrieved source."
+            }]
+        }],
+        buildValidatedSourceMap(claimSources()),
+        content
+    );
+
+    assert.equal(validated[0].validationStatus, "insufficient_evidence");
+    assert.deepEqual(validated[0].sourceAssessments, [{
+        sourceUrl: CLAIM_URL,
+        status: "insufficient_evidence"
+    }]);
+    assert.deepEqual(validated[0].evidenceQuotes, []);
+    assert.match(content.findings[0], /insufficient evidence/i);
+});
+
 test("preserves validated claimEvidence and snapshot in the returned report", async () => {
     const createReport = createTaskReportService({
         claimQuote: "Evidence text.",
