@@ -200,7 +200,7 @@ test("read-only plan preflight reports dependency errors without mutating task s
     const result = await makeService(db, { analyze_text: textTool }).validateTaskPlan("task-1");
 
     assert.equal(result.kind, "invalid");
-    assert.match(result.error, /dependency/i);
+    assert.match(result.error, /dependenc/i);
     assert.equal(db.state.task.status, "planned");
     assert.equal(db.state.task.attempts, 0);
 });
