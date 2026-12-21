@@ -246,6 +246,14 @@ async function retryAgentTask(id) {
         const allOutputsValid = allStepsCompleted &&
             task.steps.every(step => hasUsableStepOutput(step.output, step.toolName));
 
+        const currentTime = now();
+        const persistedRetryAt = task.nextRunAt instanceof Date
+            ? task.nextRunAt
+            : new Date(task.nextRunAt || 0);
+        // Preserve a provider Retry-After/cooldown already persisted by execution.
+        // A user retry may reset task attempts, but must never make the task runnable early.
+        const nextRunAt = persistedRetryAt > currentTime ? persistedRetryAt : currentTime;
+
         const updatedTask = await transaction.agentTask.update({
             where: { id },
             data: {
@@ -254,7 +262,7 @@ async function retryAgentTask(id) {
                 error: null,
                 workerId: null,
                 leaseExpiresAt: null,
-                nextRunAt: now(),
+                nextRunAt,
                 result: allOutputsValid ? task.result : null,
                 startedAt: null,
                 completedAt: null,
