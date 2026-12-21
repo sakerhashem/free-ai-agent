@@ -87,10 +87,6 @@ For the first spike, Prisma task/step records remain the durable recovery bounda
 - [ ] Exercise the real package API in CI before considering the feature flag for any task.
 
 The adapter is intentionally safe to merge before the package dependency: `ENABLE_LANGGRAPH_TASK_RUNTIME` defaults to disabled, and the graph module is loaded only when explicitly enabled. Do not enable the flag until the pinned dependency and real-package integration tests are merged.
-- Create an isolated `agentRuntime` module with a small, injectable orchestration interface.
-- Keep the current execution path as the default implementation.
-- Add a LangGraph implementation behind an explicit feature flag, disabled by default.
-- Unit-test graph routing with mocked model and tool dependencies; no provider calls in unit tests.
 
 ### Phase B — isolated integration test
 
