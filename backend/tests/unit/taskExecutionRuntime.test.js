@@ -93,6 +93,7 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
     assert.deepEqual(fake.calls.nodes, [
         "load_persisted_task",
         "validate_persisted_plan",
+        "select_next_step",
         "execute_task_cycle",
         "reconcile_persisted_task"
     ]);
