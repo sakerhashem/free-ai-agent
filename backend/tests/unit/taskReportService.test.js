@@ -410,7 +410,8 @@ test("creates a structured report only from completed stored step outputs", asyn
     assert.doesNotThrow(() => validateAgentMessages(messages));
     assert.ok(messages.every(message => message.role === "user" && typeof message.content === "string" && message.content.trim()));
     assert.equal(typeof modelOptions.systemInstruction, "string");
-    assert.equal(modelOptions.maxTokens, 2560);
+    assert.equal(modelOptions.maxTokens, 1792);
+    assert.equal(modelOptions.responseFormat, "json_object");
     assert.equal(modelOptions.includeResponseMetadata, true);
     assert.equal(report.format, "task-final-report-v2");
     assert.equal(report.provider, "groq");
