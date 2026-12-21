@@ -6,6 +6,7 @@ const { logger } = require("./logger");
 const { calculateRetryDelay, classifyExternalError } = require("./retryPolicy");
 const { createWorkerHeartbeatService } = require("./workerHeartbeatService");
 const { createTaskEvent } = require("./taskEventService");
+const { createTaskExecutionRuntime } = require("./agentRuntime/taskExecutionRuntime");
 
 const DEFAULTS = Object.freeze({
     pollingIntervalMs: 5000,
@@ -134,6 +135,8 @@ function createTaskWorker({
     setIntervalFn = setInterval,
     clearIntervalFn = clearInterval,
     hasUsableModel = async () => true,
+    executionRuntimeEnv = process.env,
+    loadLangGraph,
 } = {}) {
     const taskIdFilter = normalizeTaskIdFilter(requestedTaskIdFilter);
     let started = false;
@@ -143,6 +146,11 @@ function createTaskWorker({
     let pollPromise = null;
     let pollInFlight = false;
     const activeTasks = new Map();
+    const executionRuntime = createTaskExecutionRuntime({
+        executeTask,
+        env: executionRuntimeEnv,
+        ...(loadLangGraph ? { loadLangGraph } : {})
+    });
     const heartbeatService = createWorkerHeartbeatService({ prismaClient, workerId, now });
     let statusHeartbeatTimer = null;
 
@@ -351,7 +359,7 @@ function createTaskWorker({
                 return;
             }
 
-            const execution = await executeTask(taskId, {
+            const execution = await executionRuntime.execute(taskId, {
                 workerId,
                 leaseDurationMs: config.leaseDurationMs,
                 respectNextRunAt: true
@@ -509,7 +517,8 @@ function createTaskWorker({
             workerId,
             pollingIntervalMs: config.pollingIntervalMs,
             concurrency: config.concurrency,
-            leaseDurationMs: config.leaseDurationMs
+            leaseDurationMs: config.leaseDurationMs,
+            executionRuntime: executionRuntime.kind
         });
         scheduleNextPoll(0);
         return controller;
@@ -569,7 +578,8 @@ function createTaskWorker({
             taskIdFilter,
             started,
             stopping,
-            activeTaskIds: [...activeTasks.keys()]
+            activeTaskIds: [...activeTasks.keys()],
+            executionRuntime: executionRuntime.kind
         })
     };
 
