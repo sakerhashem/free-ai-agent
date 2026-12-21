@@ -227,8 +227,8 @@ function parsePassResponse(answer, claims, sourceMap) {
         seenClaims.add(result.claimId);
         const claim = expectedClaims.get(result.claimId);
         const expectedUrls = new Set(claim.sourceUrls);
-        if (result.sources.length !== expectedUrls.size) {
-            throw new Error("Claim verifier omitted or added a source assessment.");
+        if (result.sources.length > expectedUrls.size) {
+            throw new Error("Claim verifier added an unexpected source assessment.");
         }
 
         const seenUrls = new Set();
@@ -258,17 +258,14 @@ function parsePassResponse(answer, claims, sourceMap) {
             if (!VERIFICATION_STATUSES.has(sourceResult.assessment)) {
                 throw new Error("Claim verifier source assessment has an unsupported assessment value.");
             }
-            if (!Array.isArray(sourceResult.evidenceQuotes)) {
-                throw new Error("Claim verifier source assessment evidenceQuotes must be an array.");
-            }
-            if (sourceResult.evidenceQuotes.length > 1) {
-                throw new Error("Claim verifier source assessment contains too many evidence quotes.");
+            if (!Array.isArray(sourceResult.evidenceQuotes) || sourceResult.evidenceQuotes.length > 1) {
+                throw new Error("Claim verifier source assessment has an invalid evidence quote list.");
             }
 
             seenUrls.add(sourceResult.sourceUrl);
             const source = sourceMap.get(sourceResult.sourceUrl);
             const quotes = [];
-            const seenQuotes = new Set();
+            let evidenceIsValid = true;
 
             for (const quote of sourceResult.evidenceQuotes) {
                 if (
@@ -277,32 +274,33 @@ function parsePassResponse(answer, claims, sourceMap) {
                     normalizeEvidenceText(quote).length < 12 ||
                     !normalizeEvidenceText(source.text).includes(normalizeEvidenceText(quote))
                 ) {
-                    throw new Error("Claim verifier returned a quote that is not in the retrieved source.");
+                    evidenceIsValid = false;
+                    break;
                 }
-
-                const normalizedQuote = normalizeEvidenceText(quote);
-                if (seenQuotes.has(normalizedQuote)) {
-                    throw new Error("Claim verifier returned duplicate quotes for one source.");
-                }
-                seenQuotes.add(normalizedQuote);
                 quotes.push(quote);
             }
 
-            if (
-                sourceResult.assessment !== "insufficient_evidence" &&
-                quotes.length === 0
-            ) {
-                throw new Error("Claim verifier assessment is missing its exact source quote.");
-            }
+            // A malformed or absent quote can never support a factual conclusion.
+            // Conservatively downgrade only this source assessment; never infer support.
+            const assessment = evidenceIsValid &&
+                (sourceResult.assessment === "insufficient_evidence" || quotes.length === 1)
+                ? sourceResult.assessment
+                : "insufficient_evidence";
 
             assessments.set(sourceResult.sourceUrl, {
-                assessment: sourceResult.assessment,
-                quotes
+                assessment,
+                quotes: assessment === "insufficient_evidence" ? [] : quotes
             });
         }
 
-        if (seenUrls.size !== expectedUrls.size) {
-            throw new Error("Claim verifier did not assess every supplied source.");
+        // Missing assessments are treated as no evidence, not as verifier failure.
+        for (const sourceUrl of expectedUrls) {
+            if (!seenUrls.has(sourceUrl)) {
+                assessments.set(sourceUrl, {
+                    assessment: "insufficient_evidence",
+                    quotes: []
+                });
+            }
         }
         results.set(result.claimId, assessments);
     }

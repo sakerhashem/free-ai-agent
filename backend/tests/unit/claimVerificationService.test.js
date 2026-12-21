@@ -254,7 +254,7 @@ test("retries malformed JSON once and fails permanently when the repaired respon
     assert.equal(calls, 2);
 });
 
-test("repairs invented quotes by requiring exact source text or insufficient evidence", async () => {
+test("downgrades invented quotes to insufficient evidence", async () => {
     const badQuote = response("supported", ["This fabricated quote is not in the page at all."]);
     let calls = 0;
     const repaired = await verifyClaims(claims, sourceMap, {
@@ -275,7 +275,7 @@ test("repairs invented quotes by requiring exact source text or insufficient evi
             });
         }
     });
-    assert.equal(calls, 3);
+    assert.equal(calls, 2);
     assert.equal(repaired[0].validationStatus, "insufficient_evidence");
     assert.deepEqual(repaired[0].evidenceQuotes, []);
 
@@ -331,18 +331,22 @@ test("repairs source assessments that contain too many evidence quotes", async (
     assert.deepEqual(repaired[0].evidenceQuotes, [{ sourceUrl, quote }]);
 });
 
-test("rejects overlong verifier quotes that exceed the bounded output schema", async () => {
+test("downgrades overlong verifier quotes to insufficient evidence", async () => {
     const longQuote = "q".repeat(501);
     const longSourceMap = new Map([[sourceUrl, {
         ...sourceMap.get(sourceUrl),
         text: longQuote
     }]]);
-    await assert.rejects(
-        verifyClaims(claims, longSourceMap, {
-            ask: async () => response("supported", [longQuote])
-        }),
-        /remained invalid after one repair attempt/
-    );
+    const results = await verifyClaims(claims, longSourceMap, {
+        ask: async (_messages, options) => response("supported", [longQuote], {
+            provider: /adversarial evidence reviewer/i.test(options.systemInstruction)
+                ? "ProviderB"
+                : "ProviderA",
+            model: "review-model"
+        })
+    });
+    assert.equal(results[0].validationStatus, "insufficient_evidence");
+    assert.deepEqual(results[0].evidenceQuotes, []);
 });
 
 test("model outage and timeout never result in a supported claim", async () => {
@@ -404,3 +408,47 @@ test("reports the exact invalid source-assessment field without weakening valida
     );
 });
 
+
+
+test("downgrades omitted source assessments and unverifiable quotes to insufficient evidence", async () => {
+    const secondUrl = "https://example.test/returns";
+    const expandedSourceMap = new Map([
+        ...sourceMap,
+        [secondUrl, {
+            ...sourceMap.get(sourceUrl),
+            url: secondUrl,
+            title: "Returns",
+            text: "Returns are accepted within thirty days of delivery."
+        }]
+    ]);
+    const expandedClaims = [{
+        ...claims[0],
+        sourceUrls: [sourceUrl, secondUrl]
+    }];
+    const results = await verifyClaims(expandedClaims, expandedSourceMap, {
+        ask: async (_messages, options) => {
+            const isChallenge = /adversarial evidence reviewer/i.test(options.systemInstruction);
+            return {
+                provider: isChallenge ? "ProviderB" : "ProviderA",
+                model: "review-model",
+                answer: JSON.stringify({
+                    claims: [{
+                        claimId: "C1",
+                        sources: [{
+                            sourceUrl,
+                            assessment: "supported",
+                            evidenceQuotes: ["invented quote not in page"]
+                        }]
+                    }]
+                })
+            };
+        }
+    });
+
+    assert.equal(results[0].validationStatus, "insufficient_evidence");
+    assert.deepEqual(results[0].sourceAssessments, [
+        { sourceUrl, status: "insufficient_evidence" },
+        { sourceUrl: secondUrl, status: "insufficient_evidence" }
+    ]);
+    assert.deepEqual(results[0].evidenceQuotes, []);
+});
