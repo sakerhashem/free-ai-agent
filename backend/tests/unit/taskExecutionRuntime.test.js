@@ -7,7 +7,7 @@ const {
 } = require("../../src/services/agentRuntime/taskExecutionRuntime");
 
 function createFakeLangGraph() {
-    const calls = { nodes: [], edges: [], compiles: 0, invocations: 0 };
+    const calls = { nodes: [], edges: [], conditionalEdges: [], compiles: 0, invocations: 0 };
     const Annotation = Object.assign(
         () => ({ channel: "state" }),
         { Root: schema => ({ schema }) }
@@ -18,6 +18,7 @@ function createFakeLangGraph() {
             this.state = state;
             this.nodes = new Map();
             this.edges = [];
+            this.conditionalEdges = [];
         }
         addNode(name, handler) {
             this.nodes.set(name, handler);
@@ -27,6 +28,11 @@ function createFakeLangGraph() {
         addEdge(from, to) {
             this.edges.push([from, to]);
             calls.edges.push([from, to]);
+            return this;
+        }
+        addConditionalEdges(from, route) {
+            this.conditionalEdges.push([from, route]);
+            calls.conditionalEdges.push(from);
             return this;
         }
         compile() {
@@ -39,7 +45,13 @@ function createFakeLangGraph() {
                     while (next && next !== "__end__") {
                         const update = await this.nodes.get(next)(state);
                         state = { ...state, ...update };
-                        next = this.edges.find(([from]) => from === next)?.[1];
+                        const directEdge = this.edges.find(([from]) => from === next);
+                        const conditionalEdge = this.conditionalEdges.find(([from]) => from === next);
+                        next = directEdge
+                            ? directEdge[1]
+                            : conditionalEdge
+                                ? conditionalEdge[1](state)
+                                : undefined;
                     }
                     return state;
                 }
@@ -90,9 +102,11 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
     const second = await runtime.execute("task-2", { workerId: "worker-2" });
     assert.equal(first.task.status, "completed");
     assert.equal(second.task.status, "completed");
-    assert.equal(fake.calls.compiles, 2);
+    assert.equal(fake.calls.compiles, 3);
     assert.equal(fake.calls.invocations, 2);
     assert.deepEqual(fake.calls.nodes, [
+        "execute_persisted_step",
+        "select_next_step",
         "execute_persisted_step",
         "load_persisted_task",
         "validate_persisted_plan",
@@ -100,9 +114,11 @@ test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compi
         "execute_task_cycle",
         "reconcile_persisted_task"
     ]);
+    assert.deepEqual(fake.calls.conditionalEdges, ["select_next_step", "execute_persisted_step"]);
     assert.deepEqual(fake.calls.edges, [
         ["__start__", "execute_persisted_step"],
         ["execute_persisted_step", "__end__"],
+        ["__start__", "select_next_step"],
         ["__start__", "load_persisted_task"],
         ["load_persisted_task", "validate_persisted_plan"],
         ["validate_persisted_plan", "select_next_step"],
@@ -148,6 +164,62 @@ test("LangGraph step subgraph delegates one persisted step to the lease-fenced e
     assert.equal(calls[0][2], "worker-1");
     assert.equal(calls[0][3], 120000);
     assert.ok(fake.calls.nodes.includes("execute_persisted_step"));
+});
+
+test("LangGraph owns persisted-step selection and repeats until every step is complete", async () => {
+    const fake = createFakeLangGraph();
+    const remaining = [
+        { id: "step-1", stepNumber: 1 },
+        { id: "step-2", stepNumber: 2 },
+        { id: "step-3", stepNumber: 3 }
+    ];
+    const executed = [];
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        loadLangGraph: async () => fake.module,
+        executeTask: async (taskId, options) => {
+            const result = await options.orchestrateTaskSteps({
+                selectNextStep: async () => remaining[0] || null,
+                executeSelectedStep: async step => {
+                    executed.push(step.id);
+                    remaining.shift();
+                    return null;
+                }
+            });
+            return { kind: result ? result.kind : "all_steps_completed", taskId };
+        }
+    });
+
+    assert.deepEqual(await runtime.execute("loop-task"), {
+        kind: "all_steps_completed",
+        taskId: "loop-task"
+    });
+    assert.deepEqual(executed, ["step-1", "step-2", "step-3"]);
+    assert.ok(fake.calls.conditionalEdges.includes("select_next_step"));
+    assert.ok(fake.calls.conditionalEdges.includes("execute_persisted_step"));
+});
+
+test("LangGraph stops its persisted-step loop when the guarded service returns a terminal result", async () => {
+    const fake = createFakeLangGraph();
+    const executed = [];
+    const terminal = { kind: "rate_limited", retryAt: "later" };
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        loadLangGraph: async () => fake.module,
+        executeTask: async (taskId, options) => {
+            const result = await options.orchestrateTaskSteps({
+                selectNextStep: async () => ({ id: "step-1", stepNumber: 1 }),
+                executeSelectedStep: async step => {
+                    executed.push(step.id);
+                    return terminal;
+                }
+            });
+            return result;
+        }
+    });
+
+    assert.deepEqual(await runtime.execute("paused-task"), terminal);
+    assert.deepEqual(executed, ["step-1"]);
 });
 
 test("LangGraph selects the next persisted step before entering the execution cycle", async () => {
