@@ -488,7 +488,26 @@ function Tasks() {
 
     const displayedTask = selectedTask?.id === selectedId ? selectedTask : null;
     const steps = [...(displayedTask?.steps || [])].sort((a, b) => a.stepNumber - b.stepNumber);
+    const completedSteps = steps.filter(step => step.status === "completed").length;
+    const runningStep = steps.find(step => step.status === "running");
+    const approvalStep = steps.find(step =>
+        step.status === "awaiting_approval" ||
+        (step.requiresApproval && step.approvalStatus !== "approved")
+    );
+    const nextStep = steps.find(step => !["completed", "cancelled", "failed"].includes(step.status));
+    const failedSteps = steps.filter(step => step.status === "failed").length;
     const progress = Math.min(100, Math.max(0, Number(displayedTask?.progress) || 0));
+    const executionMessage = runningStep
+        ? `Executing step ${runningStep.stepNumber}: ${runningStep.title}`
+        : approvalStep
+            ? `Waiting for approval: step ${approvalStep.stepNumber} — ${approvalStep.title}`
+            : steps.length > 0 && completedSteps === steps.length
+                ? "All planned steps completed."
+                : nextStep
+                    ? `Next step: ${nextStep.title} (${displayStatus(nextStep.status)})`
+                    : steps.length === 0
+                        ? "The execution plan has not been created yet."
+                        : "The task is not currently executing.";
     const report = getRenderableTaskReport(displayedTask);
     const findings = safeTextList(report?.findings);
     const comparisons = safeTextList(report?.comparisons);
@@ -690,6 +709,32 @@ function Tasks() {
                                 <div className="task-progress-track" role="progressbar" aria-label="Task progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progress}>
                                     <span style={{ width: `${progress}%` }} />
                                 </div>
+                                <section className="task-execution-overview" aria-label="Execution overview">
+                                    <div className="task-execution-overview-heading">
+                                        <div>
+                                            <h4>Execution overview</h4>
+                                            <p>{executionMessage}</p>
+                                        </div>
+                                        <strong>{completedSteps}/{steps.length} steps done</strong>
+                                    </div>
+                                    {steps.length > 0 && (
+                                        <div className="task-execution-segments" role="img" aria-label={`${completedSteps} of ${steps.length} steps completed, ${failedSteps} failed`}>
+                                            {steps.map(step => (
+                                                <span
+                                                    key={step.id}
+                                                    className={`task-execution-segment task-execution-segment-${step.status || "pending"}`}
+                                                    title={`Step ${step.stepNumber}: ${step.title} — ${displayStatus(step.status)}`}
+                                                />
+                                            ))}
+                                        </div>
+                                    )}
+                                    <div className="task-execution-metrics">
+                                        <div><strong>{completedSteps}</strong><span>Completed</span></div>
+                                        <div><strong>{runningStep ? 1 : 0}</strong><span>Running</span></div>
+                                        <div><strong>{approvalStep ? 1 : 0}</strong><span>Waiting</span></div>
+                                        <div><strong>{failedSteps}</strong><span>Failed</span></div>
+                                    </div>
+                                </section>
                                 <p className="task-description">{displayedTask.description}</p>
                                 {displayedTask.plan?.taskClassification?.category && (
                                     <p className="task-classification">
