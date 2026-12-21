@@ -1131,6 +1131,7 @@ function validateVerificationResults(candidates, results, sourceMap, content) {
 
         const seenQuotes = new Set();
         const evidenceQuotes = [];
+        const invalidQuoteSourceUrls = new Set();
         for (const evidenceQuote of result.evidenceQuotes) {
             if (
                 !evidenceQuote ||
@@ -1139,14 +1140,21 @@ function validateVerificationResults(candidates, results, sourceMap, content) {
                 Object.keys(evidenceQuote).some(field => !["sourceUrl", "quote"].includes(field)) ||
                 !candidate.sourceUrls.includes(evidenceQuote.sourceUrl) ||
                 typeof evidenceQuote.quote !== "string" ||
-                normalizeEvidenceText(evidenceQuote.quote).length < 12 ||
-                !sourceMap.has(evidenceQuote.sourceUrl) ||
-                !normalizeEvidenceText(sourceMap.get(evidenceQuote.sourceUrl).text)
-                    .includes(normalizeEvidenceText(evidenceQuote.quote))
+                !sourceMap.has(evidenceQuote.sourceUrl)
             ) {
-                throw new Error("Claim verifier returned evidence that is not in the retrieved source.");
+                throw new Error("Claim verifier returned an invalid evidence quote reference.");
             }
-            const key = `${evidenceQuote.sourceUrl}\u0000${normalizeEvidenceText(evidenceQuote.quote)}`;
+
+            const normalizedQuote = normalizeEvidenceText(evidenceQuote.quote);
+            const sourceText = normalizeEvidenceText(sourceMap.get(evidenceQuote.sourceUrl).text);
+            if (normalizedQuote.length < 12 || !sourceText.includes(normalizedQuote)) {
+                // Unverifiable model quotes are never evidence. Downgrade only
+                // the affected source assessment instead of failing the task.
+                invalidQuoteSourceUrls.add(evidenceQuote.sourceUrl);
+                continue;
+            }
+
+            const key = `${evidenceQuote.sourceUrl}\\u0000${normalizedQuote}`;
             if (seenQuotes.has(key)) {
                 throw new Error("Claim verifier returned duplicate quotes within one claim.");
             }
@@ -1157,17 +1165,18 @@ function validateVerificationResults(candidates, results, sourceMap, content) {
             });
         }
 
-        for (const assessment of result.sourceAssessments) {
-            if (
-                assessment.status !== "insufficient_evidence" &&
-                !evidenceQuotes.some(quote => quote.sourceUrl === assessment.sourceUrl)
-            ) {
-                throw new Error("Claim verifier assessment has no exact supporting or contradicting quote.");
-            }
-        }
-
+        const sourceAssessments = result.sourceAssessments.map(assessment => {
+            const hasExactQuote = evidenceQuotes.some(quote => quote.sourceUrl === assessment.sourceUrl);
+            return {
+                sourceUrl: assessment.sourceUrl,
+                status: assessment.status !== "insufficient_evidence" &&
+                    (!hasExactQuote || invalidQuoteSourceUrls.has(assessment.sourceUrl))
+                    ? "insufficient_evidence"
+                    : assessment.status
+            };
+        });
         let validationStatus = "insufficient_evidence";
-        const sourceStatuses = result.sourceAssessments.map(assessment => assessment.status);
+        const sourceStatuses = sourceAssessments.map(assessment => assessment.status);
         if (sourceStatuses.includes("contradicted")) {
             validationStatus = "contradicted";
         } else if (
@@ -1194,7 +1203,7 @@ function validateVerificationResults(candidates, results, sourceMap, content) {
             validationStatus,
             sourceUrls: candidate.sourceUrls,
             evidenceQuotes,
-            sourceAssessments: result.sourceAssessments
+            sourceAssessments
         };
     });
 }
