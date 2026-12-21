@@ -307,3 +307,41 @@ test("rejects a task linked to a missing project", async () => {
         /Selected project does not exist/
     );
 });
+
+test("preserves a future provider retry time when a user retries a failed task", async () => {
+    const now = new Date("2026-12-21T14:00:00.000Z");
+    const retryAt = new Date("2026-12-21T14:05:00.000Z");
+    const state = {
+        task: {
+            id: "cooldown-task",
+            status: "execution_failed",
+            attempts: 2,
+            nextRunAt: retryAt,
+            result: null,
+            steps: []
+        },
+        steps: []
+    };
+    const db = {
+        $transaction: async callback => callback(db),
+        agentTask: {
+            findUnique: async () => ({ ...state.task, steps: state.steps }),
+            update: async ({ data }) => {
+                Object.assign(state.task, data);
+                return { ...state.task };
+            }
+        },
+        agentTaskStep: {
+            updateMany: async () => ({ count: 0 })
+        }
+    };
+    const result = await createAgentTaskService({
+        prismaClient: db,
+        now: () => now
+    }).retryAgentTask("cooldown-task");
+
+    assert.equal(result.kind, "retried");
+    assert.equal(state.task.status, "planned");
+    assert.equal(state.task.attempts, 0);
+    assert.equal(state.task.nextRunAt.toISOString(), retryAt.toISOString());
+});
