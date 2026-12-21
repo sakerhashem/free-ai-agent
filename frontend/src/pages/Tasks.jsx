@@ -201,7 +201,7 @@ function Tasks() {
     useEffect(() => {
         const requestedTaskId = location.state?.taskId;
         if (requestedTaskId && tasks.some(task => task.id === requestedTaskId)) {
-            setSelectedId(requestedTaskId);
+            Promise.resolve().then(() => setSelectedId(requestedTaskId));
         }
     }, [location.state, tasks]);
 
