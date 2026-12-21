@@ -602,6 +602,70 @@ function createTaskExecutionService({
         return { kind: "valid", valid: true, task };
     }
 
+    // Read-only selector shared with the LangGraph step-selection node.
+    // The execution cycle still rechecks every condition after acquiring its lease.
+    async function selectNextTaskStep(taskId) {
+        if (typeof taskId !== "string" || !taskId.trim()) {
+            throw new TypeError("An existing task id is required.");
+        }
+        const task = await readTask(taskId);
+        if (!task) return { kind: "not_found", step: null };
+        if (task.status === "cancelled") return { kind: "cancelled", step: null };
+        if (task.status === "completed") return { kind: "already_completed", step: null };
+        if (!Array.isArray(task.steps) || task.steps.length === 0) {
+            return { kind: "invalid_plan", step: null, error: "Task has no persisted plan steps." };
+        }
+        const dependencyError = getStepDependencyError(task.steps);
+        if (dependencyError) return { kind: "invalid_plan", step: null, error: dependencyError };
+
+        const step = task.steps.find(candidate => candidate.status !== "completed");
+        if (!step) return { kind: "all_steps_completed", step: null };
+        if (step.status === "cancelled") return { kind: "cancelled", step: null };
+        if (task.requiresApproval && task.approvalStatus !== "approved") {
+            return { kind: "task_approval_required", step: null };
+        }
+        if (step.requiresApproval && step.approvalStatus !== "approved") {
+            return { kind: "step_approval_required", step: { id: step.id, stepNumber: step.stepNumber } };
+        }
+        const incompleteDependency = (step.dependsOn ?? []).find(dependencyNumber =>
+            !task.steps.some(candidate =>
+                candidate.stepNumber === dependencyNumber && candidate.status === "completed"
+            )
+        );
+        if (incompleteDependency !== undefined) {
+            return {
+                kind: "dependency_blocked",
+                step: { id: step.id, stepNumber: step.stepNumber },
+                dependencyStepNumber: incompleteDependency
+            };
+        }
+        if (!["pending", "retrying", "awaiting_approval", "running", "failed"].includes(step.status)) {
+            return {
+                kind: "invalid_step_status",
+                step: { id: step.id, stepNumber: step.stepNumber },
+                error: `Unsupported step status: ${step.status}`
+            };
+        }
+        try {
+            prepareToolInput(step, task);
+        } catch (error) {
+            return {
+                kind: "invalid_step_input",
+                step: { id: step.id, stepNumber: step.stepNumber },
+                error: safeErrorMessage(error)
+            };
+        }
+        return {
+            kind: "selected",
+            step: {
+                id: step.id,
+                stepNumber: step.stepNumber,
+                toolName: step.toolName,
+                status: step.status
+            }
+        };
+    }
+
     async function executeTask(taskOrId, options = {}) {
         const taskId = typeof taskOrId === "string" ? taskOrId : taskOrId?.id;
         if (typeof taskId !== "string" || !taskId) {
@@ -1023,7 +1087,7 @@ function createTaskExecutionService({
         }
     }
 
-    return { executeTask, validateTaskPlan };
+    return { executeTask, validateTaskPlan, selectNextTaskStep };
 }
 
 const defaultExecutionService = createTaskExecutionService();
@@ -1035,3 +1099,4 @@ module.exports.buildAnalysisText = buildAnalysisText;
 module.exports.MAX_ANALYSIS_INPUT_CHARS = MAX_ANALYSIS_INPUT_CHARS;
 module.exports.getStepDependencyError = getStepDependencyError;
 module.exports.validateTaskPlan = defaultExecutionService.validateTaskPlan;
+module.exports.selectNextTaskStep = defaultExecutionService.selectNextTaskStep;
