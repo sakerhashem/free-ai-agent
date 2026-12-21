@@ -1,4 +1,3 @@
-
 import { BrowserRouter, Routes, Route, NavLink } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import History from "./pages/History";
@@ -8,6 +7,7 @@ import Benchmark from "./pages/Benchmark";
 import Tasks from "./pages/Tasks";
 import Projects from "./pages/Projects";
 import Worker from "./pages/Worker";
+import AgentOverview from "./pages/AgentOverview";
 
 function App() {
     return (
@@ -16,6 +16,7 @@ function App() {
                 <div className="app">
                     <nav className="main-nav">
                         <NavLink to="/" end>Dashboard</NavLink>
+                        <NavLink to="/agent">Agent</NavLink>
                         <NavLink to="/history">Model History</NavLink>
                         <NavLink to="/benchmark">Benchmark</NavLink>
                         <NavLink to="/tasks">Tasks</NavLink>
@@ -26,6 +27,7 @@ function App() {
 
                     <Routes>
                         <Route path="/" element={<Dashboard />} />
+                        <Route path="/agent" element={<AgentOverview />} />
                         <Route path="/history" element={<History />} />
                         <Route path="/benchmark" element={<Benchmark />} />
                         <Route path="/tasks" element={<Tasks />} />
