@@ -979,9 +979,9 @@ function createTaskExecutionService({
             }
 
             const finalizeTask = async () => {
-                    // Step outputs are already durable. On retries, reuse a valid report
-                    // left by an interrupted finalization attempt.
-                    executionStage = "report_generation";
+                // Step outputs are already durable. On retries, reuse a valid report
+                // left by an interrupted finalization attempt.
+                executionStage = "report_generation";
                 const reusedReport = finalTask.result?.format === REPORT_FORMAT_V2 &&
                     finalTask.result?.taskId === finalTask.id &&
                     isValidFinalReport(finalTask.result, finalTask.steps, finalTask);
@@ -1029,10 +1029,10 @@ function createTaskExecutionService({
                     if (current?.status === "cancelled") return { kind: "cancelled", task: current };
                     return { kind: "in_progress", task: current };
                 }
-                    await createTaskEvent(taskId, "task_completed", "Task completed successfully.", undefined, prismaClient);
-                    return response("completed", taskId);
-                };
-                return typeof options.finalizeTaskWithRuntime === "function"
+                await createTaskEvent(taskId, "task_completed", "Task completed successfully.", undefined, prismaClient);
+                return response("completed", taskId);
+            };
+            return typeof options.finalizeTaskWithRuntime === "function"
                     ? await options.finalizeTaskWithRuntime({ finalizeTask })
                     : await finalizeTask();
         } catch (error) {
