@@ -578,18 +578,18 @@ function createTaskExecutionService({
         let task = await readTask(taskId);
         if (!task) return { kind: "not_found", task: null };
         if (task.status === "cancelled") return { kind: "cancelled", task };
+        if (task.status === "completed") {
+            const integrityError = getCompletedTaskIntegrityError(task);
+            return integrityError
+                ? { kind: "integrity_error", task, error: integrityError }
+                : { kind: "completed", task };
+        }
         const enforceNextRunAt = options.enforceNextRunAt === true || options.respectNextRunAt === true;
         const scheduledRetryAt = task.nextRunAt instanceof Date
             ? task.nextRunAt
             : new Date(task.nextRunAt || 0);
         if (enforceNextRunAt && scheduledRetryAt > now()) {
             return { kind: "deferred", task, retryAt: scheduledRetryAt };
-        }
-        if (task.status === "completed") {
-            const integrityError = getCompletedTaskIntegrityError(task);
-            return integrityError
-                ? { kind: "integrity_error", task, error: integrityError }
-                : { kind: "completed", task };
         }
         if (task.status === "running" && task.leaseExpiresAt && task.leaseExpiresAt > now()) {
             return { kind: "in_progress", task };
