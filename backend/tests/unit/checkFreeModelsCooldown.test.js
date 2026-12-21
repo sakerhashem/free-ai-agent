@@ -1,0 +1,66 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const {
+    shouldSkipCheck,
+    HEALTHY_CACHE_DURATION,
+    QUOTA_LIMIT_CACHE_DURATION,
+    TRANSIENT_RATE_LIMIT_CACHE_DURATION
+} = require("../../src/services/checkFreeModels");
+
+function previousCheck({ status = "rate_limited", httpStatus = 429, error = "Too many requests", ageMs = 1000 } = {}) {
+    return {
+        status,
+        httpStatus,
+        error,
+        checkedAt: new Date(Date.now() - ageMs)
+    };
+}
+
+test("rechecks transient provider rate limits after the short cooldown", () => {
+    const model = { provider: "OpenRouter", id: "model-a" };
+
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ ageMs: TRANSIENT_RATE_LIMIT_CACHE_DURATION - 1 }), Date.now()),
+        true
+    );
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ ageMs: TRANSIENT_RATE_LIMIT_CACHE_DURATION + 1 }), Date.now()),
+        false
+    );
+});
+
+test("keeps explicit quota and billing failures cached for the long cooldown", () => {
+    const model = { provider: "OpenRouter", id: "model-a" };
+
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ error: "Insufficient credits", ageMs: QUOTA_LIMIT_CACHE_DURATION - 1 }), Date.now()),
+        true
+    );
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ error: "Daily limit exceeded", ageMs: QUOTA_LIMIT_CACHE_DURATION + 1 }), Date.now()),
+        false
+    );
+});
+
+test("retains the healthy model cache duration", () => {
+    const model = { provider: "Gemini", id: "models/model-a" };
+
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ status: "healthy", httpStatus: 200, ageMs: HEALTHY_CACHE_DURATION - 1 }), Date.now()),
+        true
+    );
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ status: "healthy", httpStatus: 200, ageMs: HEALTHY_CACHE_DURATION + 1 }), Date.now()),
+        false
+    );
+});
+
+test("does not cache a rate limit indefinitely when provider-specific model is affected", () => {
+    const model = { provider: "Gemini", id: "models/model-a" };
+
+    assert.equal(
+        shouldSkipCheck(model, previousCheck({ error: "Resource temporarily exhausted", ageMs: 90 * 1000 }), Date.now()),
+        false
+    );
+});

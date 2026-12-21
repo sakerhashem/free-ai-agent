@@ -7,7 +7,8 @@ const { logger } = require("./logger");
 
 const CONCURRENCY_LIMIT = 3;
 const HEALTHY_CACHE_DURATION = 30 * 60 * 1000;
-const RATE_LIMIT_CACHE_DURATION = 12 * 60 * 60 * 1000;
+const QUOTA_LIMIT_CACHE_DURATION = 12 * 60 * 60 * 1000;
+const TRANSIENT_RATE_LIMIT_CACHE_DURATION = 60 * 1000;
 
 async function getRecentChecks(models) {
     try {
@@ -56,22 +57,17 @@ function shouldSkipCheck(model, previousCheck, now) {
         return true;
     }
 
-    const isOpenRouterRateLimit =
-        model.provider === "OpenRouter" &&
-        previousCheck.httpStatus === 429;
+    const isRateLimit = previousCheck.httpStatus === 429;
+    const errorText = String(previousCheck.error || "");
+    const isQuotaLimit =
+        /quota|resource_exhausted|daily limit|per day|insufficient credits|no credits|billing/i.test(errorText);
 
-    const isGeminiQuotaLimit =
-        model.provider === "Gemini" &&
-        previousCheck.httpStatus === 429 &&
-        /quota|resource_exhausted|daily limit|per day/i.test(
-            previousCheck.error || ""
-        );
+    if (isRateLimit) {
+        const cacheDuration = isQuotaLimit
+            ? QUOTA_LIMIT_CACHE_DURATION
+            : TRANSIENT_RATE_LIMIT_CACHE_DURATION;
 
-    if (
-        (isOpenRouterRateLimit || isGeminiQuotaLimit) &&
-        age < RATE_LIMIT_CACHE_DURATION
-    ) {
-        return true;
+        if (age < cacheDuration) return true;
     }
 
     return false;
@@ -177,3 +173,7 @@ async function checkFreeModels() {
 }
 
 module.exports = checkFreeModels;
+module.exports.shouldSkipCheck = shouldSkipCheck;
+module.exports.HEALTHY_CACHE_DURATION = HEALTHY_CACHE_DURATION;
+module.exports.QUOTA_LIMIT_CACHE_DURATION = QUOTA_LIMIT_CACHE_DURATION;
+module.exports.TRANSIENT_RATE_LIMIT_CACHE_DURATION = TRANSIENT_RATE_LIMIT_CACHE_DURATION;
