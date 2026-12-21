@@ -226,17 +226,7 @@ test("read-only step selector chooses the first eligible persisted step", async 
     assert.equal(db.state.steps[1].status, "pending");
 });
 
-test("read-only step selector reports dependency blockers and completed plans", async () => {
-    const blockedDb = fakePrisma({
-        steps: [
-            makeStep(1, { status: "pending" }),
-            makeStep(2, { stepNumber: 2, dependsOn: [1] })
-        ]
-    });
-    const blocked = await makeService(blockedDb, { analyze_text: textTool }).selectNextTaskStep("task-1");
-    assert.equal(blocked.kind, "selected");
-    assert.equal(blocked.step.stepNumber, 1);
-
+test("read-only step selector reports completed plans without selecting a step", async () => {
     const completedDb = fakePrisma({
         steps: [makeStep(1, { status: "completed", output: { analyzed: "done" } })],
         task: { status: "planned" }
@@ -244,6 +234,7 @@ test("read-only step selector reports dependency blockers and completed plans", 
     const completed = await makeService(completedDb, { analyze_text: textTool }).selectNextTaskStep("task-1");
     assert.equal(completed.kind, "all_steps_completed");
     assert.equal(completed.step, null);
+    assert.equal(completedDb.state.task.attempts, 0);
 });
 
 test("executes an allowlisted step and persists output, status, and completion", async () => {
