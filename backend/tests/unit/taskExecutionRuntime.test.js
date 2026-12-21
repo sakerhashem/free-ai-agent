@@ -18,6 +18,7 @@ function createFakeLangGraph() {
             this.state = state;
             this.nodes = new Map();
             this.edges = [];
+            this.conditionalEdges = [];
         }
         addNode(name, handler) {
             this.nodes.set(name, handler);
