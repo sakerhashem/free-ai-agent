@@ -404,3 +404,45 @@ test("reports the exact invalid source-assessment field without weakening valida
     );
 });
 
+
+
+test("downgrades omitted source assessments and unverifiable quotes to insufficient evidence", async () => {
+    const secondUrl = "https://example.test/returns";
+    const expandedSourceMap = new Map([
+        ...sourceMap,
+        [secondUrl, {
+            ...sourceMap.get(sourceUrl),
+            url: secondUrl,
+            title: "Returns",
+            text: "Returns are accepted within thirty days of delivery."
+        }]
+    ]);
+    const expandedClaims = [{
+        ...claims[0],
+        sourceUrls: [sourceUrl, secondUrl]
+    }];
+    let call = 0;
+    const results = await verifyClaims(expandedClaims, expandedSourceMap, {
+        ask: async (_messages, options) => {
+            const isChallenge = /adversarial evidence reviewer/i.test(options.systemInstruction);
+            const current = ++call;
+            const sourceResult = current === 1
+                ? { sourceUrl, assessment: "supported", evidenceQuotes: ["invented quote not in page"] }
+                : { sourceUrl, assessment: "supported", evidenceQuotes: [quote] };
+            return {
+                provider: isChallenge ? "ProviderB" : "ProviderA",
+                model: "review-model",
+                answer: JSON.stringify({
+                    claims: [{ claimId: "C1", sources: [sourceResult] }]
+                })
+            };
+        }
+    });
+
+    assert.equal(results[0].validationStatus, "insufficient_evidence");
+    assert.deepEqual(results[0].sourceAssessments, [
+        { sourceUrl, status: "insufficient_evidence" },
+        { sourceUrl: secondUrl, status: "insufficient_evidence" }
+    ]);
+    assert.deepEqual(results[0].evidenceQuotes, []);
+});
