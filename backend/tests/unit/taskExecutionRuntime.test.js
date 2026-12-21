@@ -30,9 +30,16 @@ function createFakeLangGraph() {
         compile() {
             calls.compiles += 1;
             return {
-                invoke: async state => {
+                invoke: async initialState => {
                     calls.invocations += 1;
-                    return this.nodes.get("execute_existing_task")(state);
+                    let state = { ...initialState };
+                    let next = calls.edges.find(([from]) => from === "__start__")?.[1];
+                    while (next && next !== "__end__") {
+                        const update = await this.nodes.get(next)(state);
+                        state = { ...state, ...update };
+                        next = calls.edges.find(([from]) => from === next)?.[1];
+                    }
+                    return state;
                 }
             };
         }
@@ -57,63 +64,110 @@ test("only the explicit true feature flag enables LangGraph", () => {
     assert.equal(isLangGraphRuntimeEnabled({ [LANGGRAPH_FLAG]: "true" }), true);
 });
 
-test("LangGraph runtime delegates execution through one compiled graph and reuses it", async () => {
+test("LangGraph lifecycle graph loads, executes, reconciles and reuses one compiled graph", async () => {
     const fake = createFakeLangGraph();
     const executions = [];
+    const snapshots = [
+        { id: "task-1", status: "planned", steps: [] },
+        { id: "task-1", status: "completed", steps: [{ id: "step-1", status: "completed" }] },
+        { id: "task-2", status: "planned", steps: [] },
+        { id: "task-2", status: "completed", steps: [{ id: "step-2", status: "completed" }] }
+    ];
     const runtime = createTaskExecutionRuntime({
         env: { [LANGGRAPH_FLAG]: "true" },
         loadLangGraph: async () => fake.module,
+        loadTask: async taskId => snapshots.shift(),
         executeTask: async (taskId, options) => {
             executions.push({ taskId, options });
-            return { kind: "completed", taskId };
+            return { kind: "completed", task: { id: taskId, status: "running" } };
         }
     });
 
     assert.equal(runtime.kind, "langgraph");
-    assert.deepEqual(await runtime.execute("task-1", { workerId: "worker-1" }), {
-        kind: "completed",
-        taskId: "task-1"
-    });
-    assert.deepEqual(await runtime.execute("task-2", { workerId: "worker-2" }), {
-        kind: "completed",
-        taskId: "task-2"
-    });
+    const first = await runtime.execute("task-1", { workerId: "worker-1" });
+    const second = await runtime.execute("task-2", { workerId: "worker-2" });
+    assert.equal(first.task.status, "completed");
+    assert.equal(second.task.status, "completed");
     assert.equal(fake.calls.compiles, 1);
     assert.equal(fake.calls.invocations, 2);
-    assert.deepEqual(fake.calls.nodes, ["execute_existing_task"]);
-    assert.deepEqual(fake.calls.edges, [["__start__", "execute_existing_task"], ["execute_existing_task", "__end__"]]);
+    assert.deepEqual(fake.calls.nodes, [
+        "load_persisted_task",
+        "execute_task_cycle",
+        "reconcile_persisted_task"
+    ]);
+    assert.deepEqual(fake.calls.edges, [
+        ["__start__", "load_persisted_task"],
+        ["load_persisted_task", "execute_task_cycle"],
+        ["execute_task_cycle", "reconcile_persisted_task"],
+        ["reconcile_persisted_task", "__end__"]
+    ]);
     assert.deepEqual(executions, [
         { taskId: "task-1", options: { workerId: "worker-1" } },
         { taskId: "task-2", options: { workerId: "worker-2" } }
     ]);
 });
 
-
-test("real installed LangGraph package compiles and invokes the feature-flagged runtime", async () => {
-    const executions = [];
+test("LangGraph lifecycle graph returns not_found without invoking executor", async () => {
+    const fake = createFakeLangGraph();
+    let executions = 0;
     const runtime = createTaskExecutionRuntime({
         env: { [LANGGRAPH_FLAG]: "true" },
-        executeTask: async (taskId, options) => {
-            executions.push({ taskId, options });
-            return { kind: "completed", taskId };
+        loadLangGraph: async () => fake.module,
+        loadTask: async () => null,
+        executeTask: async () => {
+            executions += 1;
+            return { kind: "completed" };
         }
+    });
+
+    assert.deepEqual(await runtime.execute("missing-task"), { kind: "not_found", task: null });
+    assert.equal(executions, 0);
+});
+
+test("LangGraph lifecycle graph returns cancelled without invoking executor", async () => {
+    const fake = createFakeLangGraph();
+    let executions = 0;
+    const cancelledTask = { id: "task-cancelled", status: "cancelled" };
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        loadLangGraph: async () => fake.module,
+        loadTask: async () => cancelledTask,
+        executeTask: async () => {
+            executions += 1;
+            return { kind: "completed" };
+        }
+    });
+
+    assert.deepEqual(await runtime.execute("task-cancelled"), {
+        kind: "cancelled",
+        task: cancelledTask
+    });
+    assert.equal(executions, 0);
+});
+
+test("real installed LangGraph package compiles and invokes the lifecycle graph", async () => {
+    const loaded = [];
+    const runtime = createTaskExecutionRuntime({
+        env: { [LANGGRAPH_FLAG]: "true" },
+        loadTask: async taskId => {
+            loaded.push(taskId);
+            return { id: taskId, status: loaded.length === 1 ? "planned" : "completed", steps: [] };
+        },
+        executeTask: async (taskId, options) => ({
+            kind: "completed",
+            task: { id: taskId, status: "running" },
+            options
+        })
     });
 
     assert.equal(runtime.kind, "langgraph");
-    assert.deepEqual(await runtime.execute("real-package-task", {
+    const result = await runtime.execute("real-package-task", {
         workerId: "real-package-worker",
         leaseDurationMs: 120000
-    }), {
-        kind: "completed",
-        taskId: "real-package-task"
     });
-    assert.deepEqual(executions, [{
-        taskId: "real-package-task",
-        options: {
-            workerId: "real-package-worker",
-            leaseDurationMs: 120000
-        }
-    }]);
+    assert.equal(result.kind, "completed");
+    assert.equal(result.task.status, "completed");
+    assert.deepEqual(loaded, ["real-package-task", "real-package-task"]);
 });
 
 test("LangGraph runtime rejects invalid task ids before invoking the graph", async () => {
@@ -122,7 +176,6 @@ test("LangGraph runtime rejects invalid task ids before invoking the graph", asy
         loadLangGraph: async () => createFakeLangGraph().module,
         executeTask: async () => ({ kind: "completed" })
     });
-
     await assert.rejects(() => runtime.execute(" "), /requires a task id/);
 });
 
