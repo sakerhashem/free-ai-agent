@@ -215,9 +215,9 @@ test("OpenHands lifecycle methods reject unsafe workspaces, ambiguous agent sour
         agent_settings: {},
         agent: {}
     }), error => error.code === "OPENHANDS_INVALID_INPUT");
-    await assert.rejects(client.getConversation("../other"), error =>
+    assert.throws(() => client.getConversation("../other"), error =>
         error.code === "OPENHANDS_INVALID_INPUT");
-    await assert.rejects(client.runConversation("not-a-uuid"), error =>
+    assert.throws(() => client.runConversation("not-a-uuid"), error =>
         error.code === "OPENHANDS_INVALID_INPUT");
     assert.equal(calls, 0);
 });
