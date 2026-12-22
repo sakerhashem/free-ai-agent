@@ -148,6 +148,92 @@ test("OpenHands client rejects redirects and invalid timeout or response limits"
     }), error => error.code === "OPENHANDS_CONFIG_INVALID");
 });
 
+test("OpenHands lifecycle methods use only the pinned conversation routes", async () => {
+    const calls = [];
+    const conversationId = "123e4567-e89b-42d3-a456-426614174000";
+    const client = createOpenHandsAgentServerClient({
+        baseUrl: "http://localhost:8000",
+        apiKey: API_KEY,
+        fetchImpl: async (url, options) => {
+            calls.push({ url, options });
+            if (url.endsWith("/api/conversations")) {
+                return response(201, { id: conversationId });
+            }
+            if (url.endsWith("/agent_final_response")) {
+                return response(200, { response: "completed" });
+            }
+            return response(200, { ok: true });
+        }
+    });
+
+    const payload = {
+        workspace: { working_dir: "/workspace/project" },
+        agent_settings: { agent_kind: "Agent" },
+        initial_message: { role: "user", content: [{ type: "text", text: "Inspect this project." }] }
+    };
+    assert.equal((await client.startConversation(payload)).data.id, conversationId);
+    await client.getConversation(conversationId);
+    assert.deepEqual((await client.getFinalResponse(conversationId)).data, { response: "completed" });
+    await client.runConversation(conversationId);
+    await client.interruptConversation(conversationId);
+    await client.pauseConversation(conversationId);
+
+    assert.deepEqual(calls.map(call => [new URL(call.url).pathname, call.options.method]), [
+        ["/api/conversations", "POST"],
+        [`/api/conversations/${conversationId}`, "GET"],
+        [`/api/conversations/${conversationId}/agent_final_response`, "GET"],
+        [`/api/conversations/${conversationId}/run`, "POST"],
+        [`/api/conversations/${conversationId}/interrupt`, "POST"],
+        [`/api/conversations/${conversationId}/pause`, "POST"]
+    ]);
+    assert.equal(calls[0].options.headers["X-Session-API-Key"], API_KEY);
+    assert.deepEqual(JSON.parse(calls[0].options.body), payload);
+    assert.equal(calls[3].options.body, undefined);
+});
+
+test("OpenHands lifecycle methods reject unsafe workspaces, ambiguous agent sources, and invalid IDs", async () => {
+    let calls = 0;
+    const client = createOpenHandsAgentServerClient({
+        baseUrl: "https://agent.example.com",
+        apiKey: API_KEY,
+        fetchImpl: async () => {
+            calls += 1;
+            return response(200, { id: "123e4567-e89b-42d3-a456-426614174000" });
+        }
+    });
+
+    await assert.rejects(client.startConversation({
+        workspace: { working_dir: "/etc" },
+        agent_settings: {}
+    }), error => error.code === "OPENHANDS_INVALID_INPUT");
+    await assert.rejects(client.startConversation({
+        workspace: { working_dir: "/workspace/../etc" },
+        agent_settings: {}
+    }), error => error.code === "OPENHANDS_INVALID_INPUT");
+    await assert.rejects(client.startConversation({
+        workspace: { working_dir: "/workspace/project" },
+        agent_settings: {},
+        agent: {}
+    }), error => error.code === "OPENHANDS_INVALID_INPUT");
+    await assert.rejects(client.getConversation("../other"), error =>
+        error.code === "OPENHANDS_INVALID_INPUT");
+    await assert.rejects(client.runConversation("not-a-uuid"), error =>
+        error.code === "OPENHANDS_INVALID_INPUT");
+    assert.equal(calls, 0);
+});
+
+test("OpenHands create response must contain a valid conversation UUID", async () => {
+    const client = createOpenHandsAgentServerClient({
+        baseUrl: "https://agent.example.com",
+        apiKey: API_KEY,
+        fetchImpl: async () => response(201, { id: "not-a-uuid" })
+    });
+    await assert.rejects(client.startConversation({
+        workspace: { working_dir: "/workspace/project" },
+        agent_settings: {}
+    }), error => error.code === "OPENHANDS_INVALID_RESPONSE");
+});
+
 test("OpenHands client can be created from environment configuration", async () => {
     const client = createOpenHandsAgentServerClientFromEnv({
         env: {
