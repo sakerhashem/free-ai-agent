@@ -134,9 +134,9 @@ function createOpenHandsAgentServerClient({
             "/health",
             "/ready",
             "/server_info",
-            /^\\/api\\/conversations$/,
-            /^\\/api\\/conversations\\/[0-9a-f-]{36}$/,
-            /^\\/api\\/conversations\\/[0-9a-f-]{36}\\/(agent_final_response|run|interrupt|pause)$/
+            /^\/api\/conversations$/,
+            /^\/api\/conversations\/[0-9a-f-]{36}$/,
+            /^\/api\/conversations\/[0-9a-f-]{36}\/(agent_final_response|run|interrupt|pause)$/
         ].some(rule => typeof rule === "string" ? rule === url.pathname : rule.test(url.pathname));
         if (url.origin !== origin || !allowedPath || url.search || url.hash || !["GET", "POST"].includes(method)) {
             throw new OpenHandsClientError("OpenHands endpoint is not in the conversation lifecycle allowlist.", {
