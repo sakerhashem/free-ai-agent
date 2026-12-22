@@ -136,7 +136,9 @@ All `/api/*` routes require the configured session API key when authentication i
 - [x] Add a Prisma `OpenHandsExecution` record with unique step, idempotency key, and conversation ID constraints.
 - [x] Add a lease-fenced persistence store with allowlisted lifecycle states, idempotent reservation, conflict detection, and recovery-safe `unknown` state.
 - [x] Add unit tests for reservation, duplicate requests, lifecycle transitions, conversation identity, and lease loss.
-- [ ] Add a disabled-by-default Node adapter with injected HTTP transport.
+- [x] Add a read-only runtime status endpoint that never exposes configuration values and hard-blocks execution in this phase.
+- [x] Show the prepared/disabled OpenHands state in the task frontend without implying that an agent is running.
+- [ ] Add a disabled-by-default execution adapter with injected HTTP transport after the pinned OpenAPI contract is captured.
 - [ ] Test authentication headers, schema validation, timeouts, size limits, cancellation, and upstream error mapping using a mock server.
 - [ ] Add no new task tool to the production allowlist yet.
 - [ ] Keep all existing task execution on the current tools.
