@@ -128,10 +128,18 @@ function createOpenHandsAgentServerClient({
         });
     }
 
-    async function request(path) {
+    async function request(path, { method = "GET", body } = {}) {
         const url = new URL(path, origin);
-        if (url.origin !== origin || !["/health", "/ready", "/server_info"].includes(url.pathname) || url.search || url.hash) {
-            throw new OpenHandsClientError("OpenHands endpoint is not in the read-only health allowlist.", {
+        const allowedPath = [
+            "/health",
+            "/ready",
+            "/server_info",
+            /^\\/api\\/conversations$/,
+            /^\\/api\\/conversations\\/[0-9a-f-]{36}$/,
+            /^\\/api\\/conversations\\/[0-9a-f-]{36}\\/(agent_final_response|run|interrupt|pause)$/
+        ].some(rule => typeof rule === "string" ? rule === url.pathname : rule.test(url.pathname));
+        if (url.origin !== origin || !allowedPath || url.search || url.hash || !["GET", "POST"].includes(method)) {
+            throw new OpenHandsClientError("OpenHands endpoint is not in the conversation lifecycle allowlist.", {
                 code: "OPENHANDS_ENDPOINT_NOT_ALLOWED"
             });
         }
@@ -139,11 +147,13 @@ function createOpenHandsAgentServerClient({
         let response;
         try {
             response = await fetchImpl(url.toString(), {
-                method: "GET",
+                method,
                 headers: {
                     Accept: "application/json",
-                    "X-Session-API-Key": apiKey
+                    "X-Session-API-Key": apiKey,
+                    ...(body === undefined ? {} : { "Content-Type": "application/json" })
                 },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
                 signal: AbortSignal.timeout(timeoutMs),
                 redirect: "error"
             });
@@ -176,10 +186,79 @@ function createOpenHandsAgentServerClient({
         }
     }
 
+    function validateConversationId(conversationId) {
+        if (typeof conversationId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(conversationId)) {
+            throw new OpenHandsClientError("OpenHands conversation ID must be a UUID.", {
+                code: "OPENHANDS_INVALID_INPUT"
+            });
+        }
+        return conversationId;
+    }
+
+    function validateStartConversationPayload(payload) {
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+            throw new OpenHandsClientError("OpenHands conversation payload must be an object.", {
+                code: "OPENHANDS_INVALID_INPUT"
+            });
+        }
+        const workingDir = payload.workspace?.working_dir;
+        if (typeof workingDir !== "string" || !workingDir.startsWith("/workspace/") && workingDir !== "/workspace" ||
+            workingDir.includes("\\\\") || workingDir.split("/").includes("..")) {
+            throw new OpenHandsClientError("OpenHands workspace must be inside the isolated /workspace mount.", {
+                code: "OPENHANDS_INVALID_INPUT"
+            });
+        }
+        const agentSources = ["agent", "agent_settings", "agent_profile_id"]
+            .filter(key => payload[key] !== undefined && payload[key] !== null);
+        if (agentSources.length !== 1) {
+            throw new OpenHandsClientError("OpenHands conversation payload must specify exactly one agent source.", {
+                code: "OPENHANDS_INVALID_INPUT"
+            });
+        }
+        let serialized;
+        try {
+            serialized = JSON.stringify(payload);
+        } catch (error) {
+            throw new OpenHandsClientError("OpenHands conversation payload is not serializable.", {
+                code: "OPENHANDS_INVALID_INPUT",
+                cause: error
+            });
+        }
+        if (Buffer.byteLength(serialized, "utf8") > 64 * 1024) {
+            throw new OpenHandsClientError("OpenHands conversation payload exceeds the 64 KB limit.", {
+                code: "OPENHANDS_INVALID_INPUT"
+            });
+        }
+        return payload;
+    }
+
     return Object.freeze({
         healthCheck: () => request("/health"),
         readinessCheck: () => request("/ready"),
-        getServerInfo: () => request("/server_info")
+        getServerInfo: () => request("/server_info"),
+        startConversation: async payload => {
+            const result = await request("/api/conversations", {
+                method: "POST",
+                body: validateStartConversationPayload(payload)
+            });
+            if (!result.data || typeof result.data.id !== "string" ||
+                !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.data.id)) {
+                throw new OpenHandsClientError("OpenHands did not return a valid conversation ID.", {
+                    code: "OPENHANDS_INVALID_RESPONSE"
+                });
+            }
+            return result;
+        },
+        getConversation: conversationId =>
+            request(`/api/conversations/${validateConversationId(conversationId)}`),
+        getFinalResponse: conversationId =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/agent_final_response`),
+        runConversation: conversationId =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/run`, { method: "POST" }),
+        interruptConversation: conversationId =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/interrupt`, { method: "POST" }),
+        pauseConversation: conversationId =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/pause`, { method: "POST" })
     });
 }
 
