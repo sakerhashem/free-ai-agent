@@ -38,6 +38,7 @@ const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSIO
 const prisma = require("./database/prismaClient");
 const { getTaskWorkerStatus } = require("./services/workerHeartbeatService");
 const { getWorkerReadiness } = require("./services/workerReadinessService");
+const { getOpenHandsRuntimeStatus } = require("./services/agentRuntime/openHandsRuntimeStatus");
 
 require("dotenv").config();
 
