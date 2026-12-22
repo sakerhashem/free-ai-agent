@@ -101,8 +101,26 @@ No second task database or LangGraph checkpoint database is introduced in this p
 - [x] Confirm the upstream SDK supports Python, TypeScript, and REST integration.
 - [x] Confirm Agent Server provides HTTP/WebSocket separation and API-key authentication.
 - [x] Define ownership, isolation, persistence, and approval boundaries.
-- [ ] Pin a specific OpenHands Agent Server release and review its OpenAPI schema, license, container image, and supported workspace backend.
+- [x] Pin the initial compatibility target to OpenHands Software Agent SDK / Agent Server **v1.73.1**, tag commit `4193e0421bc7cc2de24375888e46ff2985fbf751`. The Agent Server package declares version `1.73.1`. This is a contract target for the adapter and local POC, not a production deployment decision.
+- [ ] Capture and review the generated `/openapi.json` from that exact release, including request/response schemas and error responses, before adding write operations to the Node client.
+- [ ] Verify the matching published container image, license, and supported Docker workspace configuration before running the local POC.
 - [ ] Select a hosting environment that supports isolated Docker workspaces; do not assume the existing Render backend can host Docker workloads.
+
+### Pinned v1.73.1 API surface verified from tagged source
+
+The following routes are present in the tagged Agent Server source and are candidates for the narrow adapter contract:
+
+| Purpose | HTTP route | Contract notes |
+| --- | --- | --- |
+| Health / readiness / server information | `GET /health`, `GET /ready`, `GET /server_info` | Existing Node client supports these probes. |
+| Create a conversation | `POST /api/conversations` | Creates or resumes a conversation; exact body must come from the pinned OpenAPI schema. |
+| Read conversation state | `GET /api/conversations/{conversation_id}` | Use only a validated server-issued UUID. |
+| Read final response | `GET /api/conversations/{conversation_id}/agent_final_response` | A final response alone is not proof that Free AI Agent may mark its step complete. |
+| Interrupt execution | `POST /api/conversations/{conversation_id}/interrupt` | Stops an in-flight request and pauses the conversation; distinct from graceful pause. |
+| Pause after current step | `POST /api/conversations/{conversation_id}/pause` | Does not immediately interrupt the in-flight request. |
+| Start/resume a run | `POST /api/conversations/{conversation_id}/run` | Exact payload and execution semantics must be taken from the pinned OpenAPI schema. |
+
+All `/api/*` routes require the configured session API key when authentication is enabled. Keep the key in the `X-Session-API-Key` header; never send it to the workspace or browser. The public API documentation describes this authentication boundary.
 
 ### Phase 1 — adapter contract tests, no live agent
 - [ ] Add a disabled-by-default Node adapter with injected HTTP transport.
