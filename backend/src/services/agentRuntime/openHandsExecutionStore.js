@@ -109,7 +109,20 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
 
         const timestamp = now();
         const updated = await prismaClient.openHandsExecution.updateMany({
-            where: {\n                id: executionId,\n                status: current.status,\n                step: { is: { task: { is: { workerId, leaseExpiresAt: { gt: timestamp } } } } }\n            },
+            where: {
+                id: executionId,
+                status: current.status,
+                step: {
+                    is: {
+                        task: {
+                            is: {
+                                workerId,
+                                leaseExpiresAt: { gt: timestamp }
+                            }
+                        }
+                    }
+                }
+            },
             data: {
                 status,
                 ...(conversationId ? { conversationId } : {}),
