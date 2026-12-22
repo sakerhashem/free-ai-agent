@@ -122,6 +122,15 @@ The following routes are present in the tagged Agent Server source and are candi
 
 All `/api/*` routes require the configured session API key when authentication is enabled. Keep the key in the `X-Session-API-Key` header; never send it to the workspace or browser. The public API documentation describes this authentication boundary.
 
+### Docker image and lifecycle adapter milestone
+
+- The v1.73.1 Agent Server image tag is `ghcr.io/openhands/agent-server:1.73.1-python`, also used as the canonical image in the OpenHands Cloud chart.
+- For the local proof of concept, run this image as the isolated execution container, bind its API only to loopback (`127.0.0.1`), and mount one dedicated host workspace at `/workspace`. Do not mount the Free AI Agent repository, home directory, Docker socket, or application secrets into the agent workspace.
+- Configure a dedicated session API key. The Node backend sends it only as `X-Session-API-Key`; the LLM provider credential is a separate, narrowly scoped value in the conversation's agent configuration.
+- The Node client now has an explicit lifecycle allowlist: create conversation, read conversation/final response, start run, pause, and interrupt. Conversation IDs must be UUIDs; create payloads must select exactly one agent source, use a workspace below `/workspace`, and stay below 64 KB.
+- Creating a conversation and starting its run are separate operations. The adapter does not automatically start work when a conversation is created.
+- This client is not wired into the task worker yet. Before integration, add an allowlisted capability mapper from Free AI Agent task types to OpenHands agent settings, durable conversation-ID persistence/reconciliation, and cancellation/lease fencing tests.
+
 ### Phase 1 — adapter contract tests, no live agent
 - [ ] Add a disabled-by-default Node adapter with injected HTTP transport.
 - [ ] Test authentication headers, schema validation, timeouts, size limits, cancellation, and upstream error mapping using a mock server.
