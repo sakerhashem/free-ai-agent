@@ -1,6 +1,3 @@
-ALTER TABLE "AgentTaskStep"
-ADD COLUMN IF NOT EXISTS "openHandsExecutionId" TEXT;
-
 CREATE TABLE "OpenHandsExecution" (
     "id" TEXT NOT NULL,
     "stepId" TEXT NOT NULL,
