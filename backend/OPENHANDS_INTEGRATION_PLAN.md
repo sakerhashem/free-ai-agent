@@ -82,10 +82,11 @@ A container is not automatically a sufficient security boundary. The deployment 
 
 ## 5. Persistence, retries, and recovery
 
-Prisma remains the durable source of truth. Before enabling the adapter, design a durable mapping between a Free AI Agent step and its OpenHands execution ID. A worker restart must be able to query or cancel the same upstream execution rather than unknowingly launch a duplicate.
+Prisma remains the durable source of truth. Before enabling the adapter, use the durable `OpenHandsExecution` mapping between a Free AI Agent step and its OpenHands conversation ID. A worker restart must load this record and reconcile the same upstream conversation rather than unknowingly launch a duplicate.
 
 Required behavior:
-- Persist the upstream execution identifier before treating a start request as accepted.
+- Reserve one unique execution record per step and persist the `creating` intent before making an upstream create request. Persist the returned conversation UUID before starting its run.
+- Treat a create timeout with no known conversation UUID as `unknown`; do not automatically create a second conversation because the pinned API does not yet provide a verified idempotency key.
 - Make start requests idempotent using a stable task/step execution key where the pinned API supports it; otherwise implement a guarded create-and-reconcile protocol.
 - Reconcile an existing upstream execution before starting a replacement after a timeout or worker restart.
 - Do not mark a step completed until the existing service validates and persists its output.
@@ -127,11 +128,14 @@ All `/api/*` routes require the configured session API key when authentication i
 - The v1.73.1 Agent Server image tag is `ghcr.io/openhands/agent-server:1.73.1-python`, also used as the canonical image in the OpenHands Cloud chart.
 - For the local proof of concept, run this image as the isolated execution container, bind its API only to loopback (`127.0.0.1`), and mount one dedicated host workspace at `/workspace`. Do not mount the Free AI Agent repository, home directory, Docker socket, or application secrets into the agent workspace.
 - Configure a dedicated session API key. The Node backend sends it only as `X-Session-API-Key`; the LLM provider credential is a separate, narrowly scoped value in the conversation's agent configuration.
-- The Node client now has an explicit lifecycle allowlist: create conversation, read conversation/final response, start run, pause, and interrupt. Conversation IDs must be UUIDs; create payloads must select exactly one agent source, use a workspace below `/workspace`, and stay below 64 KB. A separate capability mapper now permits only classified software-development tasks with the explicitly approved `workspace_edit` or `workspace_command` step tools. It fixes workspaces below `/workspace/tasks/{taskId}/steps/{stepId}`, bounds/redacts task instructions, and never forwards attachments, credentials, caller-selected agent profiles, or arbitrary runtime settings. The mapper is not connected to the worker.
+- The Node client now has an explicit lifecycle allowlist: create conversation, read conversation/final response, start run, pause, and interrupt. Conversation IDs must be UUIDs; create payloads must select exactly one agent source, use a workspace below `/workspace`, and stay below 64 KB. A separate capability mapper now permits only classified software-development tasks with the explicitly approved `workspace_edit` or `workspace_command` step tools. It fixes workspaces below `/workspace/tasks/{taskId}/steps/{stepId}`, bounds/redacts task instructions, and never forwards attachments, credentials, caller-selected agent profiles, or arbitrary runtime settings. The mapper is not connected to the worker. A durable `OpenHandsExecution` table now reserves one mapping per task step and stores the idempotency key, conversation UUID, allowlisted lifecycle state, sync/error metadata, and timestamps. State changes are fenced against the current worker ID and unexpired task lease. A create request must first move the record to `creating`; ambiguous create outcomes are retained as `unknown` and must be reconciled manually or by a future verified lookup flow, never blindly recreated. This persistence layer is not connected to the worker and does not call the Agent Server.
 - Creating a conversation and starting its run are separate operations. The adapter does not automatically start work when a conversation is created.
 - This client is not wired into the task worker yet. Before integration, add an allowlisted capability mapper from Free AI Agent task types to OpenHands agent settings, durable conversation-ID persistence/reconciliation, and cancellation/lease fencing tests.
 
 ### Phase 1 — adapter contract tests, no live agent
+- [x] Add a Prisma `OpenHandsExecution` record with unique step, idempotency key, and conversation ID constraints.
+- [x] Add a lease-fenced persistence store with allowlisted lifecycle states, idempotent reservation, conflict detection, and recovery-safe `unknown` state.
+- [x] Add unit tests for reservation, duplicate requests, lifecycle transitions, conversation identity, and lease loss.
 - [ ] Add a disabled-by-default Node adapter with injected HTTP transport.
 - [ ] Test authentication headers, schema validation, timeouts, size limits, cancellation, and upstream error mapping using a mock server.
 - [ ] Add no new task tool to the production allowlist yet.
@@ -157,7 +161,7 @@ All `/api/*` routes require the configured session API key when authentication i
 
 ## 7. Explicit non-goals
 
-- No OpenHands deployment or dependency added to the current backend in this documentation milestone.
+- No OpenHands Agent Server deployment or worker execution is enabled by this persistence milestone.
 - No automatic worker startup or production feature-flag change.
 - No arbitrary shell, browser, filesystem, or network tool exposed to normal tasks.
 - No replacement of the existing planner, worker, Prisma models, tool registry, report pipeline, or provider router.
