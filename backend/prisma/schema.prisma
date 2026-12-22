@@ -171,6 +171,7 @@ model AgentTaskStep {
   updatedAt        DateTime  @updatedAt
 
   task             AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  openHandsExecution OpenHandsExecution?
 
   @@unique([taskId, stepNumber])
   @@index([taskId, status])
@@ -233,4 +234,24 @@ model TaskWorkerHeartbeat {
   stoppedAt        DateTime?
 
   @@index([status, lastHeartbeatAt])
+}
+
+
+model OpenHandsExecution {
+  id              String        @id @default(uuid())
+  stepId          String        @unique
+  idempotencyKey  String        @unique
+  conversationId  String?       @unique
+  status          String        @default("reserved")
+  lastErrorCode   String?
+  lastSyncedAt    DateTime?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  step            AgentTaskStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  @@index([status, updatedAt])
+  @@index([lastSyncedAt])
 }
