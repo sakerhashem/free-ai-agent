@@ -8,11 +8,11 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const TRANSITIONS = Object.freeze({
     reserved: new Set(["creating", "cancelled"]),
     creating: new Set(["unknown", "running", "paused", "completed", "failed", "cancelled"]),
-    unknown: new Set(["creating", "running", "paused", "completed", "failed", "cancelled"]),
+    unknown: new Set(["running", "paused", "completed", "failed", "cancelled"]),
     running: new Set(["unknown", "paused", "completed", "failed", "cancelled"]),
     paused: new Set(["running", "unknown", "completed", "failed", "cancelled"]),
     completed: new Set(),
-    failed: new Set(["creating"]),
+    failed: new Set(),
     cancelled: new Set()
 });
 
@@ -109,7 +109,7 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
 
         const timestamp = now();
         const updated = await prismaClient.openHandsExecution.updateMany({
-            where: { id: executionId, status: current.status },
+            where: {\n                id: executionId,\n                status: current.status,\n                step: { is: { task: { is: { workerId, leaseExpiresAt: { gt: timestamp } } } } }\n            },
             data: {
                 status,
                 ...(conversationId ? { conversationId } : {}),
