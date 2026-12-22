@@ -38,6 +38,7 @@ const { createProjectAccessMiddleware, createProjectSessionToken, PROJECT_SESSIO
 const prisma = require("./database/prismaClient");
 const { getTaskWorkerStatus } = require("./services/workerHeartbeatService");
 const { getWorkerReadiness } = require("./services/workerReadinessService");
+const { getOpenHandsRuntimeStatus } = require("./services/agentRuntime/openHandsRuntimeStatus");
 
 require("dotenv").config();
 
@@ -125,6 +126,11 @@ app.get("/api/worker/readiness", async (req, res) => {
             message: "Worker readiness is temporarily unavailable."
         });
     }
+});
+
+// OpenHands remains hard-disabled until the isolated Docker proof of concept is complete.
+app.get("/api/openhands/status", (req, res) => {
+    res.json({ success: true, openHands: getOpenHandsRuntimeStatus() });
 });
 
 app.get("/api/health", (req, res) => {

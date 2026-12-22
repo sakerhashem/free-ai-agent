@@ -45,6 +45,12 @@ export async function getTask(id) {
     return data.task;
 }
 
+export async function getOpenHandsStatus() {
+    const response = await apiFetch(`${API_URL}/openhands/status`);
+    const data = await readResponse(response, "Failed to fetch OpenHands runtime status.");
+    return data.openHands;
+}
+
 export async function createTask({ title, description, priority, projectId = null, autoRun = false, requiresApproval = false, scheduledAt = null }) {
     const response = await apiFetch(`${API_URL}/tasks`, {
         method: "POST",
