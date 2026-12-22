@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { createTask, getTask, getTasks, planTask, executeTask, approveTask, requireStepApproval, approveTaskStep, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
+import { createTask, getTask, getTasks, getOpenHandsStatus, planTask, executeTask, approveTask, requireStepApproval, approveTaskStep, retryTask, updateTask, deleteTask, cancelTask, uploadTaskAttachment, attachProjectDocuments } from "../services/taskService";
 import { getTaskStatusPresentation } from "../components/taskStatus";
 import { buildTaskReportMarkdown, getRenderableTaskReport, getReportClaim, safeSourceUrl } from "../utils/taskReport";
 import { getProjects, getProject } from "../services/projectService";
@@ -157,6 +157,7 @@ function Tasks() {
     const [editRequiresApproval, setEditRequiresApproval] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
     const [actionError, setActionError] = useState("");
+    const [openHandsStatus, setOpenHandsStatus] = useState(null);
 
     const refreshTasks = useCallback(async ({ showLoading = false } = {}) => {
         if (showLoading) setLoading(true);
@@ -197,6 +198,14 @@ function Tasks() {
     }, [selectedId]);
 
     useEffect(() => { getProjects().then(setProjects).catch(() => setProjects([])); }, []);
+
+    useEffect(() => {
+        let active = true;
+        getOpenHandsStatus()
+            .then(status => { if (active) setOpenHandsStatus(status); })
+            .catch(() => { if (active) setOpenHandsStatus(null); });
+        return () => { active = false; };
+    }, []);
 
     useEffect(() => {
         const requestedTaskId = location.state?.taskId;
@@ -543,6 +552,22 @@ function Tasks() {
                     {refreshing ? "Refreshing…" : "Refresh tasks"}
                 </button>
             </header>
+
+            <section className="tasks-panel task-engine-status" aria-label="OpenHands workspace engine status">
+                <div className="tasks-panel-heading">
+                    <div>
+                        <h2>OpenHands workspace engine</h2>
+                        <p>Isolated software-development execution is being prepared; the existing task engine remains in control.</p>
+                    </div>
+                    <span className="task-status task-status-awaiting_approval">Prepared · disabled</span>
+                </div>
+                <p className="task-form-note">
+                    {openHandsStatus?.configured
+                        ? "Agent Server connection settings are present. Live execution is still blocked until the isolated Docker proof of concept and recovery tests are approved."
+                        : "Agent Server is not configured. Live execution remains disabled; current tasks continue using the existing approved tools."}
+                </p>
+                <p className="task-form-note">Runtime flag requested: {openHandsStatus?.featureFlagRequested ? "yes" : "no"} · Execution allowed: no</p>
+            </section>
 
             {error && <p className="error-message" role="alert">{error}</p>}
 
