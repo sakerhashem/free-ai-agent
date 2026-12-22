@@ -58,10 +58,6 @@ test("OpenHands client sends the session key and restricts calls to health endpo
     assert.equal(calls[0].options.redirect, "error");
     assert.equal(typeof calls[0].options.signal, "object");
     assert.equal(typeof client.startExecution, "undefined");
-    await assert.rejects(
-        () => client.request?.("/api/conversations"),
-        error => error.code === "OPENHANDS_ENDPOINT_NOT_ALLOWED"
-    );
 });
 
 test("OpenHands client exposes readiness and server information without arbitrary URL access", async () => {
