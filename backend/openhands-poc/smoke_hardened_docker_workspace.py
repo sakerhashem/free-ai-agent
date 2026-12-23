@@ -139,10 +139,11 @@ def main() -> int:
 
             # Confirm a direct external TCP connection cannot leave the sandbox.
             egress_probe = (
-                "python -c \\"import socket; "
+                'python -c "import socket; '
                 "s=socket.socket(); s.settimeout(3); "
                 "rc=s.connect_ex(('1.1.1.1',443)); s.close(); "
-                "print('egress-available' if rc == 0 else 'egress-blocked')\\""
+                "print('egress-available' if rc == 0 else 'egress-blocked')" 
+                '"'
             )
             probe = workspace.execute_command(egress_probe)
             if probe.exit_code != 0 or "egress-blocked" not in probe.stdout:
