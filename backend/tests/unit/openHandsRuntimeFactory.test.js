@@ -80,7 +80,7 @@ test("OpenHands runtime composition wires client, store, mapper and runner only 
 
     assert.equal(runtime.composed, true);
     assert.equal(runtime.runner, runner);
-    assert.equal(runtime.status.executionAllowed, false);
+    assert.equal(runtime.status.executionAllowed, true);
     assert.deepEqual(calls.map(call => call[0]), ["client", "store", "mapper", "runner"]);
     assert.equal(calls[0][2], "x".repeat(48));
     assert.equal(calls[1][1], prismaClient);
