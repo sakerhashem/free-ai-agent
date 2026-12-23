@@ -129,10 +129,11 @@ function createOpenHandsExecutionRunner({
         }
 
         async function markUnknown(errorCode = "OPENHANDS_UPSTREAM_ERROR") {
-            if (execution && !TERMINAL_STATUSES.has(execution.status) && execution.status !== "unknown") {
-                await transition("unknown", { errorCode });
-            } else if (execution?.status === "unknown" && errorCode) {
-                await transition("unknown", { errorCode });
+            if (execution && !TERMINAL_STATUSES.has(execution.status)) {
+                await transition("unknown", {
+                    errorCode,
+                    ...(conversationId && !execution.conversationId ? { conversationId } : {})
+                });
             }
         }
 
@@ -232,12 +233,15 @@ function createOpenHandsExecutionRunner({
                 return { kind: execution.status, conversationId, alreadyTerminal: true };
             }
 
+            const cancellationBeforeCreate = await cancelCurrentExecution();
+            if (cancellationBeforeCreate) return cancellationBeforeCreate;
+
             if (!conversationId && execution.status === "reserved") {
                 await transition("creating");
                 try {
                     const created = await client.startConversation(payload, { signal: heartbeat.signal });
-                    await assertOwned();
                     conversationId = created.data.id;
+                    await assertOwned();
                     execution = await transition("created", { conversationId });
                 } catch (error) {
                     await assertOwned();
@@ -245,7 +249,7 @@ function createOpenHandsExecutionRunner({
                     return {
                         kind: "reconciliation_required",
                         errorCode: normalizeUpstreamErrorCode(error),
-                        conversationId: null
+                        conversationId
                     };
                 }
             } else if (!conversationId) {
