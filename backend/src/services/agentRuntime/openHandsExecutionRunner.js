@@ -191,7 +191,65 @@ function createOpenHandsExecutionRunner({
                 return { kind: "failed", errorCode: "OPENHANDS_AGENT_FAILED", conversationId };
             }
 
-            if (remote.status === "paused" || remote.status === "waiting_for_confirmation") {
+            if (remote.status === "waiting_for_confirmation") {
+                if (step.approvalStatus !== "approved") {
+                    if (execution.status !== "paused") {
+                        await transition("paused", { errorCode: "OPENHANDS_CONFIRMATION_REQUIRED" });
+                    }
+                    return { kind: "awaiting_approval", conversationId, upstreamStatus: remote.status };
+                }
+                if (execution.lastErrorCode === "OPENHANDS_CONFIRMATION_SUBMITTED") {
+                    return { kind: "reconciliation_required", conversationId, upstreamStatus: remote.status };
+                }
+                // Persist the confirmation intent before the remote request. If its
+                // response is lost, a retry observes this marker and never submits
+                // the same approval twice.
+                if (execution.status === "running") {
+                    await transition("paused", { errorCode: "OPENHANDS_CONFIRMATION_SUBMITTED" });
+                } else {
+                    await transition("running", { errorCode: "OPENHANDS_CONFIRMATION_SUBMITTED" });
+                }
+                if (execution.status === "paused") {
+                    await transition("running", { errorCode: "OPENHANDS_CONFIRMATION_SUBMITTED" });
+                }
+                try {
+                    await client.respondToConfirmation(
+                        conversationId,
+                        true,
+                        "Approved through the task-step approval control",
+                        { signal: heartbeat.signal }
+                    );
+                    await assertOwned();
+                } catch (error) {
+                    await assertOwned();
+                    try {
+                        remote = await readConversation();
+                    } catch {
+                        await assertOwned();
+                        await markUnknown(normalizeUpstreamErrorCode(error));
+                        return { kind: "reconciliation_required", conversationId, errorCode: normalizeUpstreamErrorCode(error) };
+                    }
+                    if (remote.status === "waiting_for_confirmation") {
+                        return { kind: "reconciliation_required", conversationId, errorCode: normalizeUpstreamErrorCode(error) };
+                    }
+                }
+                remote = await readConversation();
+                if (remote.status === "running") {
+                    if (execution.status !== "running") await transition("running");
+                    return null;
+                }
+                if (remote.status === "finished") return resolveRemoteState(remote);
+                return { kind: "reconciliation_required", conversationId, upstreamStatus: remote.status };
+            }
+
+            if (remote.status === "paused") {
+                if (execution.lastErrorCode === "OPENHANDS_RUN_TIMEOUT" ||
+                    step.approvalStatus === "approved") {
+                    await client.runConversation(conversationId, { signal: heartbeat.signal });
+                    await assertOwned();
+                    if (execution.status !== "running") await transition("running");
+                    return null;
+                }
                 if (execution.status !== "paused") await transition("paused");
                 return { kind: "awaiting_approval", conversationId, upstreamStatus: remote.status };
             }
