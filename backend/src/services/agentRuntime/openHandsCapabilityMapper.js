@@ -2,6 +2,7 @@ const { OpenHandsClientError } = require("./openHandsAgentServerClient");
 
 const SUPPORTED_TASK_CATEGORIES = Object.freeze(["software_development"]);
 const MAX_INSTRUCTION_CHARS = 6000;
+const MAX_AGENT_ITERATIONS = 8;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function reject(message) {
@@ -19,18 +20,26 @@ function requireUuid(value, label) {
 
 function redactCredentialLikeText(value) {
     return String(value || "")
-        .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+        .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
         .replace(/\b(api[_-]?key|access[_-]?token|secret|password)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]")
         .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, "[REDACTED]");
 }
 
 function createOpenHandsCapabilityMapper({
-    workspaceRoot = "/workspace"
+    workspaceRoot = "/workspace",
+    agentProfileId = process.env.OPENHANDS_AGENT_PROFILE_ID
 } = {}) {
     if (workspaceRoot !== "/workspace") {
         throw new OpenHandsClientError("OpenHands workspace root is fixed to /workspace.", {
             code: "OPENHANDS_CONFIG_INVALID"
         });
+    }
+    if (typeof agentProfileId !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(agentProfileId.trim())) {
+        throw new OpenHandsClientError(
+            "OPENHANDS_AGENT_PROFILE_ID must identify a preconfigured Agent Profile with a usable LLM profile.",
+            { code: "OPENHANDS_CONFIG_MISSING" }
+        );
     }
 
     function mapTaskStep({ task, step } = {}) {
@@ -71,10 +80,17 @@ function createOpenHandsCapabilityMapper({
         ].join("\n\n");
 
         return Object.freeze({
-            workspace: Object.freeze({ working_dir: workingDir }),
-            agent_settings: Object.freeze({ agent_kind: "Agent" }),
+            // Agent Server must be deployed with its Docker conversation runtime
+            // and server-enforced resource/network limits. The backend never gets
+            // Docker daemon access and never supplies host paths or mounts.
+            conversation_runtime: "docker",
+            workspace: Object.freeze({ kind: "LocalWorkspace", working_dir: workingDir }),
+            agent_profile_id: agentProfileId.trim(),
+            max_iterations: MAX_AGENT_ITERATIONS,
+            confirmation_policy: Object.freeze({ kind: "AlwaysConfirm" }),
             initial_message: Object.freeze({
                 role: "user",
+                run: false,
                 content: Object.freeze([{ type: "text", text: instructions }])
             })
         });
