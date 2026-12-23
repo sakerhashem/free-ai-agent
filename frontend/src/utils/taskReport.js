@@ -81,8 +81,7 @@ export function buildTaskReportMarkdown(report, taskTitle = "Research report") {
             steps.forEach((step, index) => {
                 const number = Number.isInteger(step?.stepNumber) ? step.stepNumber : index + 1;
                 const title = typeof step?.title === "string" && step.title.trim()
-                    ? step.title.trim().replace(/[
-]+/g, " ")
+                    ? step.title.trim().replace(/[\r\n]+/g, " ")
                     : "Workspace operation";
                 const tool = typeof step?.toolName === "string" && step.toolName.trim()
                     ? ` (${step.toolName.replaceAll("_", " ")})`
