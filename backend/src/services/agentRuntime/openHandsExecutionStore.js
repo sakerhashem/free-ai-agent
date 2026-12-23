@@ -1,14 +1,15 @@
 const prisma = require("../../database/prismaClient");
 
 const OPENHANDS_EXECUTION_STATUSES = Object.freeze([
-    "reserved", "creating", "unknown", "running", "paused",
+    "reserved", "creating", "created", "unknown", "running", "paused",
     "completed", "failed", "cancelled"
 ]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const TRANSITIONS = Object.freeze({
     reserved: new Set(["creating", "cancelled"]),
-    creating: new Set(["unknown", "running", "paused", "completed", "failed", "cancelled"]),
-    unknown: new Set(["running", "paused", "completed", "failed", "cancelled"]),
+    creating: new Set(["created", "unknown", "failed", "cancelled"]),
+    created: new Set(["running", "unknown", "paused", "failed", "cancelled"]),
+    unknown: new Set(["created", "running", "paused", "completed", "failed", "cancelled"]),
     running: new Set(["unknown", "paused", "completed", "failed", "cancelled"]),
     paused: new Set(["running", "unknown", "completed", "failed", "cancelled"]),
     completed: new Set(),
@@ -102,6 +103,9 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
         }
         if (conversationId && current.conversationId && current.conversationId !== conversationId) {
             throw new OpenHandsExecutionError("OPENHANDS_CONVERSATION_CONFLICT", "Execution is already linked to another conversation.");
+        }
+        if (status === "created" && !conversationId && !current.conversationId) {
+            throw new OpenHandsExecutionError("OPENHANDS_CONVERSATION_REQUIRED", "Created executions must be linked to a server-issued conversation ID.");
         }
         if (status === "creating" && current.conversationId) {
             throw new OpenHandsExecutionError("OPENHANDS_CONVERSATION_CONFLICT", "A linked conversation cannot be recreated.");
