@@ -71,6 +71,41 @@ test("legacy task runtime remains the default when the feature flag is absent", 
     assert.equal(await runtime.execute("task-1", { workerId: "worker-1" }).then(result => result.kind), "completed");
 });
 
+test("legacy runtime forwards lease renewal and cancellation callbacks to persisted-step execution", async () => {
+    const calls = [];
+    const renewLease = async () => true;
+    const isCancelled = async () => false;
+    const runtime = createTaskExecutionRuntime({
+        executeTask: async (taskId, options) => {
+            const result = await options.executeStepWithRuntime({
+                task: { id: taskId },
+                step: { id: "step-legacy", stepNumber: 1 },
+                workerId: "worker-legacy",
+                leaseDurationMs: 120000,
+                renewLease,
+                isCancelled,
+                executeStep: async (...args) => {
+                    calls.push(args);
+                    return { kind: "completed" };
+                }
+            });
+            return result;
+        },
+        env: {}
+    });
+
+    assert.equal(runtime.kind, "legacy");
+    const result = await runtime.execute("legacy-task");
+    assert.equal(result.kind, "completed");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0].id, "legacy-task");
+    assert.equal(calls[0][1].id, "step-legacy");
+    assert.equal(calls[0][2], "worker-legacy");
+    assert.equal(calls[0][3], 120000);
+    assert.equal(calls[0][4].renewLease, renewLease);
+    assert.equal(calls[0][4].isCancelled, isCancelled);
+});
+
 test("only the explicit true feature flag enables LangGraph", () => {
     assert.equal(isLangGraphRuntimeEnabled({}), false);
     assert.equal(isLangGraphRuntimeEnabled({ [LANGGRAPH_FLAG]: "false" }), false);
