@@ -7,7 +7,6 @@ configuration. It does not create an agent conversation or call an LLM.
 
 import json
 import platform
-import socket
 import subprocess
 import sys
 import uuid
