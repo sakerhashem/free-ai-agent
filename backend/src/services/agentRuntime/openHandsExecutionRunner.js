@@ -114,7 +114,7 @@ function createOpenHandsExecutionRunner({
             await assertOwned();
             execution = result.execution;
             if (execution?.conversationId) conversationId = execution.conversationId;
-            return execution;
+            return result;
         }
 
         async function readConversation() {
@@ -247,12 +247,15 @@ function createOpenHandsExecutionRunner({
             if (cancellationBeforeCreate) return cancellationBeforeCreate;
 
             if (!conversationId && execution.status === "reserved") {
-                await transition("creating");
+                const createIntent = await transition("creating");
+                if (!createIntent.changed) {
+                    return { kind: "reconciliation_required", conversationId: null, status: "creating" };
+                }
                 try {
                     const created = await client.startConversation(payload, { signal: heartbeat.signal });
                     conversationId = created.data.id;
                     await assertOwned();
-                    execution = await transition("created", { conversationId });
+                    await transition("created", { conversationId });
                 } catch (error) {
                     await assertOwned();
                     await markUnknown(normalizeUpstreamErrorCode(error));
