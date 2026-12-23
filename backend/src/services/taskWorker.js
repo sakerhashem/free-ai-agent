@@ -7,6 +7,7 @@ const { calculateRetryDelay, classifyExternalError } = require("./retryPolicy");
 const { createWorkerHeartbeatService } = require("./workerHeartbeatService");
 const { createTaskEvent } = require("./taskEventService");
 const { createTaskExecutionRuntime } = require("./agentRuntime/taskExecutionRuntime");
+const { createOpenHandsRuntime } = require("./agentRuntime/openHandsRuntimeFactory");
 
 const DEFAULTS = Object.freeze({
     pollingIntervalMs: 5000,
@@ -139,6 +140,18 @@ function createTaskWorker({
     loadLangGraph,
 } = {}) {
     const taskIdFilter = normalizeTaskIdFilter(requestedTaskIdFilter);
+    let openHandsRuntime = null;
+    try {
+        openHandsRuntime = createOpenHandsRuntime({ env: executionRuntimeEnv, prismaClient });
+    } catch (error) {
+        loggerInstance.warn("OpenHands runtime is unavailable; standard task execution remains active.", {
+            workerId,
+            errorCode: typeof error?.code === "string" ? error.code : "OPENHANDS_RUNTIME_CONFIGURATION_ERROR"
+        });
+    }
+    const openHandsRunner = openHandsRuntime?.status.executionAllowed === true
+        ? openHandsRuntime.runner
+        : null;
     let started = false;
     let stopping = false;
     let pollTimer = null;
@@ -351,7 +364,8 @@ function createTaskWorker({
             if (["queued", "planning_failed", "planning"].includes(task.status)) {
                 const planning = await planTask(task, {
                     workerId,
-                    leaseDurationMs: config.leaseDurationMs
+                    leaseDurationMs: config.leaseDurationMs,
+                    openHandsEnabled: Boolean(openHandsRunner)
                 });
                 taskLog("info", "Task planning returned", taskId, { status: planning.kind });
 
@@ -368,7 +382,8 @@ function createTaskWorker({
             const execution = await executionRuntime.execute(taskId, {
                 workerId,
                 leaseDurationMs: config.leaseDurationMs,
-                respectNextRunAt: true
+                respectNextRunAt: true,
+                ...(openHandsRunner ? { openHandsRunner } : {})
             });
             taskLog("info", "Task execution returned", taskId, { status: execution.kind });
 
@@ -387,15 +402,6 @@ function createTaskWorker({
 
         try {
             const modelAvailable = await hasUsableModel();
-
-            if (!modelAvailable) {
-                loggerInstance.warn(
-                    "Task worker paused: no usable free model available",
-                    { workerId }
-                );
-                return 0;
-            }
-
             const candidates = await prismaClient.agentTask.findMany(runnableTasksQuery());
             if (stopping || !Array.isArray(candidates)) return 0;
 
@@ -403,6 +409,16 @@ function createTaskWorker({
             for (const task of candidates) {
                 if (stopping || activeTasks.size >= config.concurrency) break;
                 if (!task?.id || activeTasks.has(task.id)) continue;
+
+                const openHandsOnlyTask = Boolean(openHandsRunner) &&
+                    task.plan?.taskClassification?.category === "software_development" &&
+                    Array.isArray(task.steps) && task.steps.length > 0 &&
+                    task.steps.every(step =>
+                        step.status === "completed" ||
+                        step.toolName === "workspace_edit" ||
+                        step.toolName === "workspace_command"
+                    );
+                if (!modelAvailable && !openHandsOnlyTask) continue;
 
                 const maxAttempts = Number.isInteger(task.maxAttempts) && task.maxAttempts > 0
                     ? task.maxAttempts

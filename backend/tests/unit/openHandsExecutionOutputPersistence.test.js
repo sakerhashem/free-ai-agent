@@ -84,7 +84,8 @@ function fixture({ existing = null, finalResponse = RESPONSE } = {}) {
             state.calls.push("get_final_response");
             return { data: { response: finalResponse } };
         },
-        interruptConversation: async () => ({ data: { ok: true } })
+        interruptConversation: async () => ({ data: { ok: true } }),
+        respondToConfirmation: async () => ({ data: { ok: true } })
     };
     const runner = createOpenHandsExecutionRunner({
         client,

@@ -23,7 +23,7 @@ const PAYLOAD = {
 
 function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], serverRuntimes = ["local", "docker"], finalResponse = "Created marker file.", failCreate = null, failRun = null, failCreatedTransition = false, cancel = false, competingCreate = false, leaseResults = [true] } = {}) {
     const state = {
-        execution: existing ? { id: "execution-1", stepId: STEP_ID, idempotencyKey: STEP_ID, conversationId: existing.conversationId || null, status: existing.status } : null,
+        execution: existing ? { id: "execution-1", stepId: STEP_ID, idempotencyKey: STEP_ID, conversationId: existing.conversationId || null, status: existing.status, lastErrorCode: existing.lastErrorCode || null } : null,
         calls: [],
         remoteStatuses: [...remoteStatuses],
         transitions: [],
@@ -86,6 +86,10 @@ function fixture({ existing = null, remoteStatuses = ["idle", "running", "finish
         },
         interruptConversation: async (id, options) => {
             state.calls.push(["interrupt", id, options?.signal instanceof AbortSignal]);
+            return { data: { ok: true } };
+        },
+        respondToConfirmation: async (id, accept, reason, options) => {
+            state.calls.push(["confirm", id, accept, reason, options?.signal instanceof AbortSignal]);
             return { data: { ok: true } };
         }
     };
@@ -308,4 +312,60 @@ test("runner links a known conversation ID to unknown state if the created-state
     assert.equal(state.execution.status, "unknown");
     assert.equal(state.execution.conversationId, CONVERSATION_ID);
     assert.equal(state.calls.filter(call => call[0] === "create").length, 1);
+});
+
+
+test("runner submits a step approval to OpenHands once and resumes the same conversation", async () => {
+    const { runner, state } = fixture({
+        existing: { status: "paused", conversationId: CONVERSATION_ID },
+        remoteStatuses: ["waiting_for_confirmation", "running", "finished"]
+    });
+    const result = await runner.run({
+        task: TASK,
+        step: { ...STEP, approvalStatus: "approved" },
+        workerId: WORKER_ID,
+        renewLease: async () => true
+    });
+    assert.equal(result.kind, "completed");
+    assert.equal(state.calls.filter(call => call[0] === "confirm").length, 1);
+    assert.equal(state.calls.some(call => call[0] === "create"), false);
+});
+
+test("runner does not resubmit a confirmation whose remote outcome is ambiguous", async () => {
+    const { runner, state } = fixture({
+        existing: {
+            status: "running",
+            conversationId: CONVERSATION_ID,
+            lastErrorCode: "OPENHANDS_CONFIRMATION_SUBMITTED"
+        },
+        remoteStatuses: ["waiting_for_confirmation"]
+    });
+    const result = await runner.run({
+        task: TASK,
+        step: { ...STEP, approvalStatus: "approved" },
+        workerId: WORKER_ID,
+        renewLease: async () => true
+    });
+    assert.equal(result.kind, "reconciliation_required");
+    assert.equal(state.calls.some(call => call[0] === "confirm"), false);
+});
+
+test("runner resumes a timed-out paused conversation without creating a duplicate", async () => {
+    const { runner, state } = fixture({
+        existing: {
+            status: "paused",
+            conversationId: CONVERSATION_ID,
+            lastErrorCode: "OPENHANDS_RUN_TIMEOUT"
+        },
+        remoteStatuses: ["paused", "running", "finished"]
+    });
+    const result = await runner.run({
+        task: TASK,
+        step: STEP,
+        workerId: WORKER_ID,
+        renewLease: async () => true
+    });
+    assert.equal(result.kind, "completed");
+    assert.equal(state.calls.filter(call => call[0] === "run").length, 1);
+    assert.equal(state.calls.some(call => call[0] === "create"), false);
 });

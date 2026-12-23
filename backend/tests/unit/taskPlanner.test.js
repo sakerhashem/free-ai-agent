@@ -531,3 +531,34 @@ test("allows web_extract only for an exact HTTPS URL supplied by the user", () =
         code: "PLANNER_EXTRACT_URL_NOT_USER_SUPPLIED"
     });
 });
+
+
+test("rejects OpenHands workspace tools unless the runtime was explicitly enabled", () => {
+    const response = JSON.stringify({
+        steps: [{ stepNumber: 1, title: "Edit project", description: "Implement the requested code change.", toolName: "workspace_edit" }]
+    });
+    assert.throws(() => parsePlanResponse(response), /allowed tools/);
+    const enabled = parsePlanResponse(response, { allowOpenHands: true });
+    assert.equal(enabled[0].toolName, "workspace_edit");
+});
+
+test("planner enables OpenHands steps only for software development tasks with an enabled runner", async () => {
+    const prismaClient = createFakePrisma();
+    prismaClient.task.title = "Implement a code change";
+    prismaClient.task.description = "Modify the application code and add tests.";
+    const calls = [];
+    const planner = createTaskPlanner({
+        prismaClient,
+        generatePlan: async (_task, options) => {
+            calls.push(options);
+            return JSON.stringify({
+                steps: [{ stepNumber: 1, title: "Edit code", description: "Implement the requested source change.", toolName: "workspace_edit" }]
+            });
+        },
+        loggerInstance: silentLogger
+    });
+    const result = await planner.planTask(taskFixture(), { openHandsEnabled: true });
+    assert.equal(result.kind, "planned");
+    assert.equal(calls[0].allowOpenHands, true);
+    assert.equal(prismaClient.steps[0].toolName, "workspace_edit");
+});
