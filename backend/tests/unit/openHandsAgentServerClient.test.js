@@ -177,6 +177,7 @@ test("OpenHands lifecycle methods use only the pinned conversation routes", asyn
     await client.runConversation(conversationId);
     await client.interruptConversation(conversationId);
     await client.pauseConversation(conversationId);
+    await client.respondToConfirmation(conversationId, true, "Task step approved");
 
     assert.deepEqual(calls.map(call => [new URL(call.url).pathname, call.options.method]), [
         ["/api/conversations", "POST"],
@@ -184,11 +185,18 @@ test("OpenHands lifecycle methods use only the pinned conversation routes", asyn
         [`/api/conversations/${conversationId}/agent_final_response`, "GET"],
         [`/api/conversations/${conversationId}/run`, "POST"],
         [`/api/conversations/${conversationId}/interrupt`, "POST"],
-        [`/api/conversations/${conversationId}/pause`, "POST"]
+        [`/api/conversations/${conversationId}/pause`, "POST"],
+        [`/api/conversations/${conversationId}/events/respond_to_confirmation`, "POST"]
     ]);
     assert.equal(calls[0].options.headers["X-Session-API-Key"], API_KEY);
     assert.deepEqual(JSON.parse(calls[0].options.body), payload);
     assert.equal(calls[3].options.body, undefined);
+    assert.deepEqual(JSON.parse(calls[6].options.body), {
+        accept: true,
+        reason: "Task step approved"
+    });
+    assert.throws(() => client.respondToConfirmation(conversationId, "yes"), error =>
+        error.code === "OPENHANDS_INVALID_INPUT");
 });
 
 test("OpenHands lifecycle methods reject unsafe workspaces, ambiguous agent sources, and invalid IDs", async () => {
