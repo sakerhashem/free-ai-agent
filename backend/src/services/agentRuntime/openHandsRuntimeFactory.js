@@ -33,7 +33,7 @@ function createOpenHandsRuntime({
     const gate = getOpenHandsRuntimeGate(env);
     if (!gate.allowed) {
         return Object.freeze({
-            enabled: false,
+            composed: false,
             runner: null,
             status: Object.freeze({
                 status: "disabled",
@@ -51,13 +51,13 @@ function createOpenHandsRuntime({
     const runner = createRunner({ client, store, mapper, ...runnerOptions });
 
     return Object.freeze({
-        enabled: true,
+        composed: true,
         runner,
         status: Object.freeze({
-            status: "configured",
+            status: "prepared",
             featureFlagRequested: true,
             explicitApproval: true,
-            executionAllowed: true
+            executionAllowed: false
         })
     });
 }
