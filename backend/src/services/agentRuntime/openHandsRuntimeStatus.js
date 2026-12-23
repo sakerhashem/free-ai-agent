@@ -1,4 +1,5 @@
 const OPENHANDS_RUNTIME_FLAG = "ENABLE_OPENHANDS_TASK_RUNTIME";
+const OPENHANDS_APPROVAL_FLAG = "APPROVE_OPENHANDS_TASK_EXECUTION";
 
 function getOpenHandsRuntimeStatus(env = process.env) {
     const serverConfigured = typeof env.OPENHANDS_AGENT_SERVER_URL === "string" &&
@@ -8,6 +9,9 @@ function getOpenHandsRuntimeStatus(env = process.env) {
     const agentProfileConfigured = typeof env.OPENHANDS_AGENT_PROFILE_ID === "string" &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(env.OPENHANDS_AGENT_PROFILE_ID.trim());
     const configured = serverConfigured && agentProfileConfigured;
+    const featureFlagRequested = env[OPENHANDS_RUNTIME_FLAG] === "true";
+    const explicitApproval = env[OPENHANDS_APPROVAL_FLAG] === "true";
+    const executionAllowed = configured && featureFlagRequested && explicitApproval;
 
     return Object.freeze({
         provider: "openhands",
@@ -15,15 +19,20 @@ function getOpenHandsRuntimeStatus(env = process.env) {
         configured,
         serverConfigured,
         agentProfileConfigured,
-        featureFlagRequested: env[OPENHANDS_RUNTIME_FLAG] === "true",
-        enabled: false,
-        executionAllowed: false,
-        status: "disabled",
+        featureFlagRequested,
+        explicitApproval,
+        enabled: executionAllowed,
+        executionAllowed,
+        status: executionAllowed ? "prepared" : "disabled",
         message: !serverConfigured
             ? "Agent Server connection is not configured; execution remains disabled."
             : !agentProfileConfigured
                 ? "Agent Server is configured, but OPENHANDS_AGENT_PROFILE_ID must be a valid profile UUID; execution remains disabled."
-                : "Connection and Agent Profile UUID are configured; Docker runtime availability must still be verified, and execution remains disabled."
+                : !featureFlagRequested
+                    ? "Agent Server is configured; ENABLE_OPENHANDS_TASK_RUNTIME must be explicitly enabled."
+                    : !explicitApproval
+                        ? "OpenHands feature flag is enabled; APPROVE_OPENHANDS_TASK_EXECUTION requires separate explicit approval."
+                        : "Both execution gates and Agent Profile are configured; Docker runtime availability is verified when a task starts."
     });
 }
 
