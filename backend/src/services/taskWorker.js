@@ -140,8 +140,18 @@ function createTaskWorker({
     loadLangGraph,
 } = {}) {
     const taskIdFilter = normalizeTaskIdFilter(requestedTaskIdFilter);
-    const openHandsRuntime = createOpenHandsRuntime({ env: executionRuntimeEnv, prismaClient });
-    const openHandsRunner = openHandsRuntime.status.executionAllowed === true ? openHandsRuntime.runner : null;
+    let openHandsRuntime = null;
+    try {
+        openHandsRuntime = createOpenHandsRuntime({ env: executionRuntimeEnv, prismaClient });
+    } catch (error) {
+        loggerInstance.warn("OpenHands runtime is unavailable; standard task execution remains active.", {
+            workerId,
+            errorCode: typeof error?.code === "string" ? error.code : "OPENHANDS_RUNTIME_CONFIGURATION_ERROR"
+        });
+    }
+    const openHandsRunner = openHandsRuntime?.status.executionAllowed === true
+        ? openHandsRuntime.runner
+        : null;
     let started = false;
     let stopping = false;
     let pollTimer = null;
@@ -158,7 +168,6 @@ function createTaskWorker({
             include: { steps: { orderBy: { stepNumber: "asc" } } }
         }),
         env: executionRuntimeEnv,
-        openHandsRunner,
         ...(loadLangGraph ? { loadLangGraph } : {})
     });
     const heartbeatService = createWorkerHeartbeatService({ prismaClient, workerId, now });
