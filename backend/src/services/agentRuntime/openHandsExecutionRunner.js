@@ -65,7 +65,8 @@ function createOpenHandsExecutionRunner({
         typeof client.getConversation !== "function" ||
         typeof client.getFinalResponse !== "function" ||
         typeof client.runConversation !== "function" ||
-        typeof client.interruptConversation !== "function") {
+        typeof client.interruptConversation !== "function" ||
+        typeof client.respondToConfirmation !== "function") {
         throw new TypeError("A complete OpenHands conversation client is required.");
     }
     if (!store || typeof store.reserve !== "function" ||
