@@ -15,7 +15,7 @@ test("OpenHands runtime reports configuration without exposing credentials", () 
     const status = getOpenHandsRuntimeStatus({
         OPENHANDS_AGENT_SERVER_URL: "https://agent.internal",
         OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48),
-        OPENHANDS_AGENT_PROFILE_ID: "free-ai-agent-software"
+        OPENHANDS_AGENT_PROFILE_ID: "123e4567-e89b-42d3-a456-426614174002"
     });
     assert.equal(status.configured, true);
     assert.equal(status.agentProfileConfigured, true);
@@ -30,7 +30,7 @@ test("OpenHands runtime flag cannot bypass the hard execution gate", () => {
         ENABLE_OPENHANDS_TASK_RUNTIME: "true",
         OPENHANDS_AGENT_SERVER_URL: "https://agent.internal",
         OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48),
-        OPENHANDS_AGENT_PROFILE_ID: "free-ai-agent-software"
+        OPENHANDS_AGENT_PROFILE_ID: "123e4567-e89b-42d3-a456-426614174002"
     });
     assert.equal(status.featureFlagRequested, true);
     assert.equal(status.enabled, false);
@@ -41,6 +41,19 @@ test("OpenHands runtime remains unconfigured without the required Agent Profile"
     const status = getOpenHandsRuntimeStatus({
         OPENHANDS_AGENT_SERVER_URL: "https://agent.internal",
         OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48)
+    });
+    assert.equal(status.serverConfigured, true);
+    assert.equal(status.agentProfileConfigured, false);
+    assert.equal(status.configured, false);
+    assert.equal(status.executionAllowed, false);
+});
+
+
+test("OpenHands runtime status rejects a non-UUID Agent Profile identifier", () => {
+    const status = getOpenHandsRuntimeStatus({
+        OPENHANDS_AGENT_SERVER_URL: "https://agent.internal",
+        OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48),
+        OPENHANDS_AGENT_PROFILE_ID: "free-ai-agent-software"
     });
     assert.equal(status.serverConfigured, true);
     assert.equal(status.agentProfileConfigured, false);

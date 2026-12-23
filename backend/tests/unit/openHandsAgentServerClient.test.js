@@ -244,3 +244,29 @@ test("OpenHands client can be created from environment configuration", async () 
     });
     assert.equal((await client.healthCheck()).status, 200);
 });
+
+
+test("OpenHands lifecycle requests accept an AbortSignal and report caller cancellation", async () => {
+    const conversationId = "123e4567-e89b-42d3-a456-426614174000";
+    const controller = new AbortController();
+    let capturedSignal;
+    const client = createOpenHandsAgentServerClient({
+        baseUrl: "https://agent.example.com",
+        apiKey: API_KEY,
+        fetchImpl: async (_url, options) => {
+            capturedSignal = options.signal;
+            return new Promise((_resolve, reject) => {
+                options.signal.addEventListener("abort", () => {
+                    reject(new DOMException("Aborted", "AbortError"));
+                }, { once: true });
+            });
+        }
+    });
+
+    const pending = client.getConversation(conversationId, { signal: controller.signal });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof capturedSignal?.addEventListener, "function");
+    controller.abort(new Error("worker lost task lease"));
+    await assert.rejects(pending, error =>
+        error.code === "OPENHANDS_ABORTED" && !error.message.includes("worker lost task lease"));
+});

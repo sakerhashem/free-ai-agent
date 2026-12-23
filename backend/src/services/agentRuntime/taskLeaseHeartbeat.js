@@ -42,7 +42,9 @@ function createTaskLeaseHeartbeat({
     }
 
     function loseLease(error) {
-        if (failure || stopped) return;
+        // A renewal already in flight when stop() begins must still be able
+        // to report a lost lease; otherwise a result could escape the fence.
+        if (failure || (stopped && !inFlight)) return;
         failure = error instanceof TaskLeaseHeartbeatError
             ? error
             : new TaskLeaseHeartbeatError(undefined, error);
@@ -98,7 +100,10 @@ function createTaskLeaseHeartbeat({
     }
 
     async function stop() {
-        if (stopped) return;
+        if (stopped) {
+            if (failure) throw failure;
+            return;
+        }
         stopped = true;
         if (timer !== null) {
             clearTimeoutImpl(timer);
@@ -108,9 +113,10 @@ function createTaskLeaseHeartbeat({
             try {
                 await inFlight;
             } catch {
-                // Preserve the lease-loss error for assertOwned().
+                // The failure is rethrown below after the renewal settles.
             }
         }
+        if (failure) throw failure;
     }
 
     const api = Object.freeze({
