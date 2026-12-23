@@ -75,4 +75,4 @@ jobs:
         with:
           python-version: "3.14"
       - name: Validate local smoke-test syntax
-        run: python -m py_compile backend/openhands-poc/smoke_docker_workspace.py backend/openhands-poc/smoke_hardened_docker_workspace.py
+        run: python -m py_compile backend/openhands-poc/smoke_docker_workspace.py backend/openhands-poc/smoke_hardened_docker_workspace.py backend/openhands-poc/smoke_isolated_proxy_workspace.py
