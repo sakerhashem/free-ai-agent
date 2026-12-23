@@ -33,8 +33,25 @@ test("OpenHands runtime flag cannot bypass the hard execution gate", () => {
         OPENHANDS_AGENT_PROFILE_ID: "123e4567-e89b-42d3-a456-426614174002"
     });
     assert.equal(status.featureFlagRequested, true);
+    assert.equal(status.explicitApproval, false);
     assert.equal(status.enabled, false);
     assert.equal(status.executionAllowed, false);
+});
+
+test("OpenHands runtime status reports prepared only when both gates and config are present", () => {
+    const status = getOpenHandsRuntimeStatus({
+        ENABLE_OPENHANDS_TASK_RUNTIME: "true",
+        APPROVE_OPENHANDS_TASK_EXECUTION: "true",
+        OPENHANDS_AGENT_SERVER_URL: "https://agent.internal",
+        OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48),
+        OPENHANDS_AGENT_PROFILE_ID: "123e4567-e89b-42d3-a456-426614174002"
+    });
+    assert.equal(status.featureFlagRequested, true);
+    assert.equal(status.explicitApproval, true);
+    assert.equal(status.configured, true);
+    assert.equal(status.enabled, true);
+    assert.equal(status.executionAllowed, true);
+    assert.equal(status.status, "prepared");
 });
 
 test("OpenHands runtime remains unconfigured without the required Agent Profile", () => {
