@@ -109,7 +109,8 @@ function createOpenHandsExecutionRunner({
                 workerId,
                 status,
                 ...(options.conversationId ? { conversationId: options.conversationId } : {}),
-                ...(options.errorCode ? { errorCode: options.errorCode } : {})
+                ...(options.errorCode ? { errorCode: options.errorCode } : {}),
+                ...(Object.hasOwn(options, "output") ? { output: options.output } : {})
             });
             await assertOwned();
             execution = result.execution;
@@ -176,11 +177,12 @@ function createOpenHandsExecutionRunner({
                     await transition("failed", { errorCode: "OPENHANDS_INVALID_FINAL_RESPONSE" });
                     return { kind: "failed", errorCode: "OPENHANDS_INVALID_FINAL_RESPONSE", conversationId };
                 }
-                await transition("completed");
+                const output = { response };
+                await transition("completed", { output });
                 return {
                     kind: "completed",
                     conversationId,
-                    output: { response }
+                    output
                 };
             }
 
@@ -239,6 +241,48 @@ function createOpenHandsExecutionRunner({
             }
 
             conversationId = execution.conversationId || null;
+            if (execution.status === "completed") {
+                const cachedResponse = execution.output?.response;
+                if (typeof cachedResponse === "string" && cachedResponse.trim() &&
+                    Buffer.byteLength(cachedResponse, "utf8") <= MAX_FINAL_RESPONSE_BYTES) {
+                    return {
+                        kind: "completed",
+                        conversationId,
+                        alreadyTerminal: true,
+                        output: { response: cachedResponse }
+                    };
+                }
+                if (!conversationId) {
+                    return {
+                        kind: "reconciliation_required",
+                        errorCode: "OPENHANDS_COMPLETED_OUTPUT_MISSING",
+                        conversationId: null
+                    };
+                }
+                try {
+                    const final = await client.getFinalResponse(conversationId, { signal: heartbeat.signal });
+                    await assertOwned();
+                    const response = final?.data?.response;
+                    if (typeof response !== "string" || !response.trim() ||
+                        Buffer.byteLength(response, "utf8") > MAX_FINAL_RESPONSE_BYTES) {
+                        return {
+                            kind: "reconciliation_required",
+                            errorCode: "OPENHANDS_COMPLETED_OUTPUT_MISSING",
+                            conversationId
+                        };
+                    }
+                    const output = { response };
+                    await transition("completed", { output });
+                    return { kind: "completed", conversationId, alreadyTerminal: true, output };
+                } catch (error) {
+                    await assertOwned();
+                    return {
+                        kind: "reconciliation_required",
+                        errorCode: normalizeUpstreamErrorCode(error),
+                        conversationId
+                    };
+                }
+            }
             if (TERMINAL_STATUSES.has(execution.status)) {
                 return { kind: execution.status, conversationId, alreadyTerminal: true };
             }
