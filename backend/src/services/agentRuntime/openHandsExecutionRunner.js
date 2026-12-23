@@ -216,10 +216,6 @@ function createOpenHandsExecutionRunner({
                 );
             }
 
-            const cancelledBeforeReserve = await isCancelled();
-            await assertOwned();
-            if (cancelledBeforeReserve) return { kind: "cancelled" };
-
             const existing = await store.getForStep(step.id);
             await assertOwned();
             if (existing) {
@@ -229,6 +225,10 @@ function createOpenHandsExecutionRunner({
                     ...(execution.conversationId ? { conversationId: execution.conversationId } : {})
                 });
             } else {
+                const cancelledBeforeReserve = await isCancelled();
+                await assertOwned();
+                if (cancelledBeforeReserve) return { kind: "cancelled" };
+
                 const reservation = await store.reserve({
                     stepId: step.id,
                     idempotencyKey: step.id,
