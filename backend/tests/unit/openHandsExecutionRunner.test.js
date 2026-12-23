@@ -21,7 +21,7 @@ const PAYLOAD = {
     workspace: { kind: "LocalWorkspace", working_dir: "/workspace" }
 };
 
-function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], serverRuntimes = ["local", "docker"], finalResponse = "Created marker file.", failCreate = null, failRun = null, cancel = false, competingCreate = false, leaseResults = [true] } = {}) {
+function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], serverRuntimes = ["local", "docker"], finalResponse = "Created marker file.", failCreate = null, failRun = null, failCreatedTransition = false, cancel = false, competingCreate = false, leaseResults = [true] } = {}) {
     const state = {
         execution: existing ? { id: "execution-1", stepId: STEP_ID, idempotencyKey: STEP_ID, conversationId: existing.conversationId || null, status: existing.status } : null,
         calls: [],
@@ -42,6 +42,9 @@ function fixture({ existing = null, remoteStatuses = ["idle", "running", "finish
         transition: async input => {
             state.calls.push(["transition", input.status, input.conversationId || null]);
             state.transitions.push(input.status);
+            if (input.status === "created" && failCreatedTransition) {
+                throw Object.assign(new Error("persistence unavailable"), { code: "DATABASE_WRITE_FAILED" });
+            }
             if (input.status === "creating" && competingCreate && state.execution.status === "reserved") {
                 state.execution = { ...state.execution, status: "creating" };
                 return { changed: false, execution: state.execution };
@@ -289,4 +292,20 @@ test("runner does not issue a create request when another invocation already cla
     assert.equal(result.status, "creating");
     assert.equal(state.execution.status, "creating");
     assert.equal(state.calls.some(call => call[0] === "create"), false);
+});
+
+
+test("runner links a known conversation ID to unknown state if the created-state write fails", async () => {
+    const { runner, state } = fixture({ failCreatedTransition: true });
+    const result = await runner.run({
+        task: TASK,
+        step: STEP,
+        workerId: WORKER_ID,
+        renewLease: async () => true
+    });
+    assert.equal(result.kind, "reconciliation_required");
+    assert.equal(result.conversationId, CONVERSATION_ID);
+    assert.equal(state.execution.status, "unknown");
+    assert.equal(state.execution.conversationId, CONVERSATION_ID);
+    assert.equal(state.calls.filter(call => call[0] === "create").length, 1);
 });
