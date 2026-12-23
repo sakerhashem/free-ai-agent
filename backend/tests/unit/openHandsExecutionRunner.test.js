@@ -21,7 +21,7 @@ const PAYLOAD = {
     workspace: { kind: "LocalWorkspace", working_dir: "/workspace" }
 };
 
-function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], serverRuntimes = ["local", "docker"], finalResponse = "Created marker file.", failCreate = null, failRun = null, cancel = false, leaseResults = [true] } = {}) {
+function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], serverRuntimes = ["local", "docker"], finalResponse = "Created marker file.", failCreate = null, failRun = null, cancel = false, competingCreate = false, leaseResults = [true] } = {}) {
     const state = {
         execution: existing ? { id: "execution-1", stepId: STEP_ID, idempotencyKey: STEP_ID, conversationId: existing.conversationId || null, status: existing.status } : null,
         calls: [],
@@ -42,6 +42,10 @@ function fixture({ existing = null, remoteStatuses = ["idle", "running", "finish
         transition: async input => {
             state.calls.push(["transition", input.status, input.conversationId || null]);
             state.transitions.push(input.status);
+            if (input.status === "creating" && competingCreate && state.execution.status === "reserved") {
+                state.execution = { ...state.execution, status: "creating" };
+                return { changed: false, execution: state.execution };
+            }
             state.execution = {
                 ...state.execution,
                 status: input.status,
@@ -269,5 +273,20 @@ test("runner refuses to reserve or create a conversation when Docker runtime is 
         renewLease: async () => true
     }), error => error.code === "OPENHANDS_DOCKER_RUNTIME_UNAVAILABLE");
     assert.equal(state.calls.some(call => call[0] === "reserve"), false);
+    assert.equal(state.calls.some(call => call[0] === "create"), false);
+});
+
+
+test("runner does not issue a create request when another invocation already claimed the create intent", async () => {
+    const { runner, state } = fixture({ competingCreate: true });
+    const result = await runner.run({
+        task: TASK,
+        step: STEP,
+        workerId: WORKER_ID,
+        renewLease: async () => true
+    });
+    assert.equal(result.kind, "reconciliation_required");
+    assert.equal(result.status, "creating");
+    assert.equal(state.execution.status, "creating");
     assert.equal(state.calls.some(call => call[0] === "create"), false);
 });
