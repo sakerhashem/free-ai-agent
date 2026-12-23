@@ -29,7 +29,7 @@ test("OpenHands runtime composition stays inert when both gates are not explicit
             createMapper: () => { constructed = true; },
             createRunner: () => { constructed = true; }
         });
-        assert.equal(runtime.enabled, false);
+        assert.equal(runtime.composed, false);
         assert.equal(runtime.runner, null);
         assert.equal(runtime.status.executionAllowed, false);
         assert.equal(constructed, false);
@@ -78,9 +78,9 @@ test("OpenHands runtime composition wires client, store, mapper and runner only 
         }
     });
 
-    assert.equal(runtime.enabled, true);
+    assert.equal(runtime.composed, true);
     assert.equal(runtime.runner, runner);
-    assert.equal(runtime.status.executionAllowed, true);
+    assert.equal(runtime.status.executionAllowed, false);
     assert.deepEqual(calls.map(call => call[0]), ["client", "store", "mapper", "runner"]);
     assert.equal(calls[0][2], "x".repeat(48));
     assert.equal(calls[1][1], prismaClient);
