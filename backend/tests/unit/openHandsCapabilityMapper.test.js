@@ -33,9 +33,15 @@ test("OpenHands mapper exposes only the explicitly supported software category",
 });
 
 test("OpenHands mapper creates a fixed task-and-step workspace and minimal agent payload", () => {
-    const mapper = createOpenHandsCapabilityMapper();
+    const mapper = createOpenHandsCapabilityMapper({ agentProfileId: "free-ai-agent-software" });
     const payload = mapper.mapTaskStep(fixture());
 
+    assert.equal(payload.workspace.kind, "LocalWorkspace");
+    assert.equal(payload.conversation_runtime, "docker");
+    assert.equal(payload.agent_profile_id, "free-ai-agent-software");
+    assert.equal(payload.max_iterations, 8);
+    assert.deepEqual(payload.confirmation_policy, { kind: "AlwaysConfirm" });
+    assert.equal(payload.initial_message.run, false);
     assert.equal(payload.workspace.working_dir,
         `/workspace/tasks/${TASK_ID}/steps/${STEP_ID}`);
     assert.deepEqual(payload.agent_settings, { agent_kind: "Agent" });
@@ -47,7 +53,7 @@ test("OpenHands mapper creates a fixed task-and-step workspace and minimal agent
 });
 
 test("OpenHands mapper rejects non-software categories and unsupported step tools", () => {
-    const mapper = createOpenHandsCapabilityMapper();
+    const mapper = createOpenHandsCapabilityMapper({ agentProfileId: "free-ai-agent-software" });
     assert.throws(() => mapper.mapTaskStep(fixture({
         task: { plan: { taskClassification: { category: "research" } } }
     })), error => error instanceof OpenHandsClientError &&
@@ -62,14 +68,14 @@ test("OpenHands mapper rejects arbitrary workspace roots and invalid identifiers
     assert.throws(() => createOpenHandsCapabilityMapper({ workspaceRoot: "/tmp" }),
         error => error.code === "OPENHANDS_CONFIG_INVALID");
 
-    const mapper = createOpenHandsCapabilityMapper();
+    const mapper = createOpenHandsCapabilityMapper({ agentProfileId: "free-ai-agent-software" });
     assert.throws(() => mapper.mapTaskStep(fixture({
         task: { id: "../../etc/passwd" }
     })), error => error.code === "OPENHANDS_INVALID_INPUT");
 });
 
 test("OpenHands mapper bounds task instructions and redacts common credentials", () => {
-    const mapper = createOpenHandsCapabilityMapper();
+    const mapper = createOpenHandsCapabilityMapper({ agentProfileId: "free-ai-agent-software" });
     const payload = mapper.mapTaskStep(fixture({
         task: { title: "Use api_key=supersecret to connect" },
         step: { description: "Build this feature with Bearer abcdefghijklmnopqrstuvwxyz123456" }
