@@ -20,6 +20,7 @@ import time
 import uuid
 from pathlib import Path
 from urllib.error import URLError
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from openhands.sdk.workspace import RemoteWorkspace
@@ -85,8 +86,15 @@ def assert_container_policy(agent: dict, network: dict) -> dict:
         raise RuntimeError("Agent Server CPU limit missing.")
     if int(host.get("PidsLimit") or 0) != int(PIDS_LIMIT):
         raise RuntimeError("Agent Server PID limit missing.")
+    if "ALL" not in (host.get("CapDrop") or []):
+        raise RuntimeError("Agent Server must drop all Linux capabilities.")
+    if "no-new-privileges:true" not in (host.get("SecurityOpt") or []):
+        raise RuntimeError("Agent Server must enable no-new-privileges.")
     if network.get("Internal") is not True:
         raise RuntimeError("Docker network must have Internal=true.")
+    agent_networks = set((agent.get("NetworkSettings", {}).get("Networks") or {}).keys())
+    if agent_networks != {NETWORK}:
+        raise RuntimeError("Agent Server must be attached only to its dedicated internal network.")
     return {
         "privileged": host.get("Privileged"),
         "host_mounts": len(agent.get("Mounts") or []),
@@ -95,7 +103,35 @@ def assert_container_policy(agent: dict, network: dict) -> dict:
         "memory_limit_bytes": host.get("Memory"),
         "nano_cpus": host.get("NanoCpus"),
         "pids_limit": host.get("PidsLimit"),
+        "cap_drop": host.get("CapDrop") or [],
+        "security_options": host.get("SecurityOpt") or [],
+        "agent_networks": sorted(agent_networks),
     }
+
+
+def assert_proxy_policy(proxy: dict) -> dict:
+    networks = set((proxy.get("NetworkSettings", {}).get("Networks") or {}).keys())
+    if networks != {"bridge", NETWORK}:
+        raise RuntimeError("Proxy must be attached only to the default bridge and this dedicated network.")
+    ports = proxy.get("NetworkSettings", {}).get("Ports") or {}
+    bindings = ports.get("80/tcp") or []
+    if len(bindings) != 1 or bindings[0].get("HostIp") != "127.0.0.1":
+        raise RuntimeError("Proxy must publish exactly one loopback-only host port.")
+    return {
+        "networks": sorted(networks),
+        "host_binding": f"127.0.0.1:{bindings[0]['HostPort']}",
+    }
+
+
+def assert_proxy_requires_auth(base_url: str) -> None:
+    request = Request(f"{base_url}/api/conversations/count", method="GET")
+    try:
+        with urlopen(request, timeout=5) as response:
+            status = response.status
+    except HTTPError as error:
+        status = error.code
+    if status != 401:
+        raise RuntimeError(f"Unauthenticated Agent Server API request must return HTTP 401, got {status}.")
 
 
 def main() -> int:
@@ -184,18 +220,16 @@ server {
         docker("exec", PROXY_NAME, "nginx", "-s", "reload")
 
         proxy = inspect_container(PROXY_NAME)
-        binding = proxy["NetworkSettings"]["Ports"]["80/tcp"][0]
-        if binding.get("HostIp") != "127.0.0.1":
-            raise RuntimeError("Proxy host binding is not loopback-only.")
-        base_url = f"http://127.0.0.1:{binding['HostPort']}"
+        proxy_policy = assert_proxy_policy(proxy)
+        base_url = f"http://{proxy_policy['host_binding']}"
         wait_for_proxy(base_url, HEALTH_TIMEOUT_SECONDS)
 
         agent = inspect_container(AGENT_NAME)
         network_info = json.loads(docker("network", "inspect", NETWORK))[0]
         result["container_policy"] = assert_container_policy(agent, network_info)
-        result["proxy_host_binding"] = f"127.0.0.1:{binding['HostPort']}"
-        result["agent_networks"] = sorted(agent["NetworkSettings"]["Networks"])
-        result["proxy_networks"] = sorted(proxy["NetworkSettings"]["Networks"])
+        result["proxy_policy"] = proxy_policy
+        assert_proxy_requires_auth(base_url)
+        result["unauthenticated_api_status"] = 401
 
         workspace = RemoteWorkspace(
             working_dir="/workspace",

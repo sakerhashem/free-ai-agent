@@ -99,6 +99,13 @@ configuration, exercises SDK command/upload/download operations, verifies the
 downloaded bytes, and confirms that direct external TCP egress from the Agent
 Server is blocked. Both containers and the temporary network are disposable.
 
+
+The harness also checks the negative authentication path (an unauthenticated
+Agent Server API request must return HTTP 401), verifies that the Agent Server
+is attached only to its dedicated internal network, and confirms the proxy is
+attached only to the default bridge plus that dedicated network. It inspects
+that all Linux capabilities are dropped and `no-new-privileges` is enabled.
+
 This is still a local proof of concept, not a production security certification.
 The host-side test process controls Docker and the proxy is a deliberately
 narrow network bridge; do not expose its port beyond loopback, add arbitrary
