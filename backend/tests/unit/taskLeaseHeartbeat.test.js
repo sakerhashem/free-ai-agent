@@ -105,3 +105,29 @@ test("task lease heartbeat validates its callback and bounded interval", () => {
         intervalMs: 100
     }), /between 1000 and 30000/);
 });
+
+
+test("task lease heartbeat does not hide a lost lease when stopping during an in-flight renewal", async () => {
+    const clock = fakeTimers();
+    let renewals = 0;
+    let finishRenewal;
+    const heartbeat = createTaskLeaseHeartbeat({
+        renewLease: () => {
+            renewals += 1;
+            return renewals === 1
+                ? true
+                : new Promise(resolve => { finishRenewal = resolve; });
+        },
+        ...clock
+    });
+
+    await heartbeat.start();
+    const ticking = clock.timers[0].fn();
+    await new Promise(resolve => setImmediate(resolve));
+    const stopping = heartbeat.stop();
+    finishRenewal(false);
+    await ticking;
+    await assert.rejects(stopping, error => error.code === "TASK_LEASE_LOST");
+    assert.equal(heartbeat.lost, true);
+    assert.equal(heartbeat.signal.aborted, true);
+});
