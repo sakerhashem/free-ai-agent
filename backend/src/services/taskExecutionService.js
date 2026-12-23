@@ -307,7 +307,11 @@ function createTaskExecutionService({
         await withTaskLease(task.id, workerId, LEASE_DURATION_MS, async transaction => {
             await transaction.agentTaskStep.updateMany({
                 where: { id: step.id, status: { in: ["pending", "retrying", "running"] } },
-                data: { status: "awaiting_approval" }
+                data: {
+                    status: "awaiting_approval",
+                    requiresApproval: true,
+                    approvalStatus: "pending"
+                }
             });
             return transaction.agentTask.updateMany({
                 where: { id: task.id, status: "running", workerId },
