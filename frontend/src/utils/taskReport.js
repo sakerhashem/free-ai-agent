@@ -69,6 +69,29 @@ export function buildTaskReportMarkdown(report, taskTitle = "Research report") {
         ""
     ];
 
+    if (report.reportType === "software_execution") {
+        lines.push(
+            "## Execution record",
+            "",
+            "This is a summary of persisted OpenHands workspace outputs, not independent verification of the resulting code, repository state, or test coverage.",
+            ""
+        );
+        const steps = Array.isArray(report.stepResults) ? report.stepResults : [];
+        if (steps.length) {
+            steps.forEach((step, index) => {
+                const number = Number.isInteger(step?.stepNumber) ? step.stepNumber : index + 1;
+                const title = typeof step?.title === "string" && step.title.trim()
+                    ? step.title.trim().replace(/[\\r\\n]+/g, " ")
+                    : "Workspace operation";
+                const tool = typeof step?.toolName === "string" && step.toolName.trim()
+                    ? ` (${step.toolName.replaceAll("_", " ")})`
+                    : "";
+                lines.push(`${number}. ${title}${tool}`);
+            });
+            lines.push("");
+        }
+    }
+
     const sections = [
         ["findings", "Findings"],
         ["comparisons", "Comparisons"],
