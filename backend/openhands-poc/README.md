@@ -19,7 +19,8 @@ execution. Those remain separate acceptance checks.
 ## Prerequisites
 
 - Docker Desktop installed and running on Windows, macOS, or Linux.
-- Python 3.12.
+- Python **3.14 recommended** (the pinned LiteLLM dependency supports Python
+  3.10 through 3.14; Python 3.15 is not supported by this dependency set).
 - Network access to pull
   `ghcr.io/openhands/agent-server:1.73.1-python` the first time.
 - No LLM API key, application secret, database URL, or Render setting is needed.
@@ -29,11 +30,13 @@ execution. Those remain separate acceptance checks.
 From the repository root:
 
 ```powershell
+docker context use desktop-linux
 docker version
-py -3.12 -m venv .venv-openhands-poc
+py -3.14 -m venv .venv-openhands-poc
 .\.venv-openhands-poc\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r backend/openhands-poc/requirements.txt
+python -m pip check
 python backend/openhands-poc/smoke_docker_workspace.py
 ```
 
@@ -41,6 +44,9 @@ The script exits with code 0 and prints JSON with `"status": "passed"` when
 the disposable workspace starts and the harmless command succeeds. It exits
 non-zero with a short diagnostic if Docker, image pulling, readiness, or command
 execution fails.
+
+See [SMOKE_TEST_RESULTS.md](./SMOKE_TEST_RESULTS.md) for the successful local
+Windows/Docker Desktop run recorded on 2026-12-23.
 
 After it exits, inspect Docker Desktop or run:
 

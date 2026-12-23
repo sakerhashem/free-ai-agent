@@ -145,7 +145,7 @@ All `/api/*` routes require the configured session API key when authentication i
 
 ### Phase 2 — isolated local proof of concept
 - [x] Add a local smoke-test harness pinned to `openhands-workspace`, SDK, Agent Server package, and image v1.73.1; it launches a disposable DockerWorkspace with `public=False`, no host mounts, and no forwarded environment variables.
-- [ ] Run the local smoke test on a developer machine with Docker Desktop and record the actual result.
+- [x] Run the local smoke test on a developer machine with Docker Desktop and record the actual result in [`openhands-poc/SMOKE_TEST_RESULTS.md`](./openhands-poc/SMOKE_TEST_RESULTS.md): Windows x64, Python 3.14.11, Docker Desktop 4.103.0 / Engine 29.10.2; Agent Server health HTTP 200; harmless `/workspace` command exit code 0; expected marker output; SDK context-manager cleanup completed. This confirms only the stated local smoke-test scope, not hardening, quotas, egress policy, restart recovery, or worker integration.
 - [ ] Verify container cleanup, restart behavior, resource quotas, and outbound-network restrictions.
 - [ ] Use a dedicated test task and an explicit task/step ID allowlist.
 - [ ] Start with a harmless file-generation task in a disposable workspace.
