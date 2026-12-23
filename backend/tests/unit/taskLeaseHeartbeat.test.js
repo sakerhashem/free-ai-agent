@@ -37,8 +37,7 @@ test("task lease heartbeat renews immediately and keeps renewing until stopped",
     assert.equal(clock.timers.length, 1);
     assert.equal(clock.timers[0].delay, 5000);
 
-    clock.timers[0].fn();
-    await new Promise(resolve => setImmediate(resolve));
+    await clock.timers[0].fn();
     assert.equal(renewals, 2);
     assert.equal(clock.timers.length, 2);
 
@@ -76,18 +75,26 @@ test("task lease heartbeat converts renewal errors into a fenced lease-loss sign
 });
 
 test("task lease heartbeat stop waits for an in-flight renewal", async () => {
+    const clock = fakeTimers();
+    let renewals = 0;
     let finishRenewal;
     let settled = false;
     const heartbeat = createTaskLeaseHeartbeat({
-        renewLease: () => new Promise(resolve => { finishRenewal = resolve; })
+        renewLease: () => {
+            renewals += 1;
+            if (renewals === 1) return true;
+            return new Promise(resolve => { finishRenewal = resolve; });
+        },
+        ...clock
     });
 
-    const starting = heartbeat.start();
+    await heartbeat.start();
+    const ticking = clock.timers[0].fn();
     await new Promise(resolve => setImmediate(resolve));
     const stopping = heartbeat.stop().then(() => { settled = true; });
     assert.equal(settled, false);
     finishRenewal(true);
-    await Promise.all([starting, stopping]);
+    await Promise.all([ticking, stopping]);
     assert.equal(settled, true);
 });
 
