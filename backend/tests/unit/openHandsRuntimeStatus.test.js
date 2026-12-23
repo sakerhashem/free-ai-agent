@@ -36,3 +36,14 @@ test("OpenHands runtime flag cannot bypass the hard execution gate", () => {
     assert.equal(status.enabled, false);
     assert.equal(status.executionAllowed, false);
 });
+
+test("OpenHands runtime remains unconfigured without the required Agent Profile", () => {
+    const status = getOpenHandsRuntimeStatus({
+        OPENHANDS_AGENT_SERVER_URL: "https://agent.internal",
+        OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48)
+    });
+    assert.equal(status.serverConfigured, true);
+    assert.equal(status.agentProfileConfigured, false);
+    assert.equal(status.configured, false);
+    assert.equal(status.executionAllowed, false);
+});
