@@ -29,6 +29,47 @@ function makeDb(task, steps = []) {
     return client;
 }
 
+test("includes only safe OpenHands lifecycle fields in task detail steps", async () => {
+    let query;
+    const task = {
+        id: "openhands-task",
+        status: "running",
+        attachments: [],
+        steps: [{
+            id: "step-1",
+            taskId: "openhands-task",
+            stepNumber: 1,
+            status: "running",
+            openHandsExecution: {
+                status: "running",
+                lastErrorCode: null,
+                lastSyncedAt: new Date("2026-12-23T12:00:00.000Z"),
+                startedAt: new Date("2026-12-23T11:59:00.000Z"),
+                finishedAt: null,
+                updatedAt: new Date("2026-12-23T12:00:00.000Z")
+            }
+        }],
+        events: []
+    };
+    const db = {
+        agentTask: {
+            findUnique: async args => {
+                query = args;
+                return task;
+            }
+        }
+    };
+
+    const detail = await createAgentTaskService({ prismaClient: db }).getAgentTask("openhands-task");
+    const selection = query.include.steps.include.openHandsExecution.select;
+    assert.deepEqual(Object.keys(selection).sort(), [
+        "finishedAt", "lastErrorCode", "lastSyncedAt", "startedAt", "status", "updatedAt"
+    ]);
+    assert.equal(detail.steps[0].openHandsExecution.status, "running");
+    assert.equal(Object.hasOwn(detail.steps[0].openHandsExecution, "conversationId"), false);
+    assert.equal(Object.hasOwn(detail.steps[0].openHandsExecution, "output"), false);
+});
+
 test("presents historical completed tasks with null result as explicitly inconsistent", async () => {
     const db = makeDb({ id: "old", status: "completed", result: null }, [
         { id: "s1", taskId: "old", stepNumber: 1, status: "pending", output: null }
