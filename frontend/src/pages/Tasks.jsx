@@ -941,6 +941,17 @@ function Tasks() {
                                                     </p>
                                                 )}
                                                 <p className="task-step-attempts">Attempts {step.attempts ?? 0}/{step.maxAttempts ?? 3}</p>
+                                                {step.openHandsExecution && (
+                                                    <div className="task-step-dependencies" role="status" aria-live="polite">
+                                                        <strong>OpenHands runtime:</strong> {displayStatus(step.openHandsExecution.status)}
+                                                        {step.openHandsExecution.lastSyncedAt && (
+                                                            <span> · Updated {formatDate(step.openHandsExecution.lastSyncedAt)}</span>
+                                                        )}
+                                                        {step.openHandsExecution.lastErrorCode && (
+                                                            <span> · {step.openHandsExecution.lastErrorCode}</span>
+                                                        )}
+                                                    </div>
+                                                )}
                                                 {step.requiresApproval && <p className="task-step-dependencies">Human approval: {step.approvalStatus === "approved" ? "Approved" : "Required"}</p>}
                                                 {!["running", "completed", "failed", "cancelled"].includes(step.status) && !step.requiresApproval && ["planned", "awaiting_approval", "execution_failed"].includes(displayedTask.status) && (
                                                     <button className="task-action-button" type="button" onClick={() => updateTaskAfterStepApproval(requireStepApproval, step.stepNumber)} disabled={actionLoading}>
