@@ -175,6 +175,8 @@ test("LangGraph step subgraph delegates one persisted step to the lease-fenced e
                 step: { id: "step-1", stepNumber: 1 },
                 workerId: "worker-1",
                 leaseDurationMs: 120000,
+                renewLease: async () => true,
+                isCancelled: async () => false,
                 executeStep: async (...args) => {
                     calls.push(args);
                     return { kind: "completed" };
@@ -190,6 +192,8 @@ test("LangGraph step subgraph delegates one persisted step to the lease-fenced e
     assert.equal(calls[0][1].id, "step-1");
     assert.equal(calls[0][2], "worker-1");
     assert.equal(calls[0][3], 120000);
+    assert.equal(await calls[0][4].renewLease(), true);
+    assert.equal(await calls[0][4].isCancelled(), false);
     assert.ok(fake.calls.nodes.includes("execute_persisted_step"));
 });
 

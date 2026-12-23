@@ -876,7 +876,24 @@ function createTaskExecutionService({
                         step,
                         workerId,
                         leaseDurationMs,
-                        executeStep
+                        executeStep,
+                        // Long-running runtimes (such as the isolated OpenHands
+                        // adapter) renew the same task lease and observe cancellation
+                        // through callbacks owned by this service. The runtime never
+                        // receives direct database access or lease mutation authority.
+                        renewLease: async () => {
+                            const renewed = await withTaskLease(
+                                task.id,
+                                workerId,
+                                leaseDurationMs,
+                                async () => true
+                            );
+                            return renewed.owned === true;
+                        },
+                        isCancelled: async () => {
+                            const current = await readTask(task.id, false);
+                            return !current || current.status === "cancelled";
+                        }
                     })
                     : await executeStep(latestTask, step, workerId, leaseDurationMs);
                 if (execution.kind === "completed" || execution.kind === "already_completed") return null;
