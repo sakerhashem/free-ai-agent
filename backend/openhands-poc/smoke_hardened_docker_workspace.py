@@ -56,7 +56,7 @@ def inspect_and_assert_container(container_id: str) -> dict:
         raise RuntimeError("The OpenHands container memory limit was not applied.")
     if int(host.get("NanoCpus") or 0) < int(CPU_COUNT * 1_000_000_000):
         raise RuntimeError("The OpenHands container CPU limit was not applied.")
-    if int(host.get("PidsLimit") or 0) > PIDS_LIMIT:
+    if not 0 < int(host.get("PidsLimit") or 0) <= PIDS_LIMIT:
         raise RuntimeError("The OpenHands container PID limit is missing or too high.")
 
     bindings = host.get("PortBindings") or {}
@@ -140,13 +140,10 @@ def main() -> int:
 
             # Confirm a direct external TCP connection cannot leave the sandbox.
             egress_probe = (
-                "python -c \"import socket; "
+                "python -c \\"import socket; "
                 "s=socket.socket(); s.settimeout(3); "
-                "try_connect=True; "
-                "try: s.connect(('1.1.1.1',443)); try_connect=False; "
-                "except OSError: pass; "
-                "finally: s.close(); "
-                "print('egress-blocked' if try_connect else 'egress-available')\""
+                "rc=s.connect_ex(('1.1.1.1',443)); s.close(); "
+                "print('egress-available' if rc == 0 else 'egress-blocked')\\""
             )
             probe = workspace.execute_command(egress_probe)
             if probe.exit_code != 0 or "egress-blocked" not in probe.stdout:
