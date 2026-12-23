@@ -243,6 +243,7 @@ model OpenHandsExecution {
   idempotencyKey  String        @unique
   conversationId  String?       @unique
   status          String        @default("reserved")
+  output          Json?
   lastErrorCode   String?
   lastSyncedAt    DateTime?
   startedAt       DateTime?
