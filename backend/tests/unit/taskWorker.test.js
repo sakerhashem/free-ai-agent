@@ -674,3 +674,68 @@ test("recovers on the next poll after a transient database failure", async () =>
     assert.equal(db.queries.length, 2);
     await worker.stop();
 });
+
+
+test("worker passes the gated OpenHands capability to planning and execution", async () => {
+    const target = makeTask("openhands-worker", { status: "queued" });
+    const db = makeDatabase([target]);
+    const env = {
+        ENABLE_OPENHANDS_TASK_RUNTIME: "true",
+        APPROVE_OPENHANDS_TASK_EXECUTION: "true",
+        OPENHANDS_AGENT_SERVER_URL: "https://agent.example",
+        OPENHANDS_AGENT_SERVER_API_KEY: "x".repeat(48),
+        OPENHANDS_AGENT_PROFILE_ID: "123e4567-e89b-42d3-a456-426614174002"
+    };
+    let planningOptions;
+    let executionOptions;
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-openhands",
+        executionRuntimeEnv: env,
+        config: workerConfig(),
+        loggerInstance: silentLogger,
+        planTask: async (_task, options) => {
+            planningOptions = options;
+            return {
+                kind: "planned",
+                task: {
+                    ...target,
+                    status: "planned",
+                    plan: { taskClassification: { category: "software_development" } },
+                    steps: [{ toolName: "workspace_edit", status: "pending" }]
+                }
+            };
+        },
+        executeTask: async (_taskId, options) => {
+            executionOptions = options;
+            return { kind: "completed" };
+        }
+    });
+    assert.equal(await worker.pollOnce(), 1);
+    await waitFor(() => executionOptions !== undefined);
+    assert.equal(planningOptions.openHandsEnabled, true);
+    assert.equal(typeof executionOptions.openHandsRunner.run, "function");
+    await worker.stop();
+});
+
+test("worker continues standard task processing when explicitly requested OpenHands configuration is invalid", async () => {
+    const target = makeTask("invalid-openhands-config", { status: "queued" });
+    const db = makeDatabase([target]);
+    let executed = false;
+    const worker = createTaskWorker({
+        prismaClient: db,
+        workerId: "worker-openhands-config-fallback",
+        executionRuntimeEnv: {
+            ENABLE_OPENHANDS_TASK_RUNTIME: "true",
+            APPROVE_OPENHANDS_TASK_EXECUTION: "true",
+            OPENHANDS_AGENT_SERVER_URL: "http://insecure.example"
+        },
+        config: workerConfig(),
+        loggerInstance: silentLogger,
+        planTask: async task => ({ kind: "planned", task: { ...task, status: "planned" } }),
+        executeTask: async () => { executed = true; return { kind: "completed" }; }
+    });
+    assert.equal(await worker.pollOnce(), 1);
+    await waitFor(() => executed);
+    await worker.stop();
+});
