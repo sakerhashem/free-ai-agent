@@ -63,7 +63,10 @@ test("OpenHands lifecycle persists create intent before linking a conversation",
     const { execution } = await store.reserve({ stepId: STEP_ID, idempotencyKey: KEY, workerId: WORKER_ID });
     await store.transition({ executionId: execution.id, workerId: WORKER_ID, status: "creating" });
     await store.transition({
-        executionId: execution.id, workerId: WORKER_ID, status: "running", conversationId: CONVERSATION_ID
+        executionId: execution.id, workerId: WORKER_ID, status: "created", conversationId: CONVERSATION_ID
+    });
+    await store.transition({
+        executionId: execution.id, workerId: WORKER_ID, status: "running"
     });
     assert.equal(state.execution.conversationId, CONVERSATION_ID);
     assert.equal(state.execution.status, "running");
@@ -88,7 +91,9 @@ test("OpenHands lifecycle refuses writes after lease loss and enforces conversat
     const { state, store } = fixture();
     const { execution } = await store.reserve({ stepId: STEP_ID, idempotencyKey: KEY, workerId: WORKER_ID });
     await store.transition({ executionId: execution.id, workerId: WORKER_ID, status: "creating" });
-    state.execution.conversationId = CONVERSATION_ID;
+    await store.transition({
+        executionId: execution.id, workerId: WORKER_ID, status: "created", conversationId: CONVERSATION_ID
+    });
     await assert.rejects(store.transition({
         executionId: execution.id, workerId: "stale-worker", status: "running"
     }), error => error.code === "OPENHANDS_LEASE_LOST");
