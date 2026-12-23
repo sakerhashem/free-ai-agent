@@ -272,11 +272,11 @@ function createTaskPlanner({
 
         try {
             const taskClassification = classifyTaskIntent(currentTask);
-            let generationResult = await generatePlan(currentTask, { taskClassification });
+            const allowOpenHands = options.openHandsEnabled === true &&
+                taskClassification.category === "software_development";
+            let generationResult = await generatePlan(currentTask, { taskClassification, allowOpenHands });
             let steps;
             try {
-                const allowOpenHands = options.openHandsEnabled === true &&
-                    taskClassification.category === "software_development";
                 steps = validateExtractUrlsAreUserSupplied(
                     parsePlanResponse(generationResult, { allowOpenHands }),
                     currentTask
@@ -288,8 +288,6 @@ function createTaskPlanner({
                     : error.code === "PLANNER_INVALID_SEARCH_QUERY"
                         ? "The previous plan was rejected because a web_search query was empty, unsafe, or longer than 300 characters. Generate a complete replacement plan. Each web_search description must be one concrete query of 1 to 300 characters, preserving key subject, platform, and location terms. Split separate research questions into separate steps; do not repeat the invalid long description."
                         : "The previous plan was rejected because it invented a web_extract URL. Planning occurs before search results exist. Do not use web_extract unless the exact HTTPS URL appears in the user's task description or attached document. For all other research, use targeted web_search steps followed by analyze_text steps. Generate a complete replacement plan.";
-                const allowOpenHands = options.openHandsEnabled === true &&
-                    taskClassification.category === "software_development";
                 generationResult = await generatePlan(currentTask, { taskClassification, correction, allowOpenHands });
                 steps = validateExtractUrlsAreUserSupplied(
                     parsePlanResponse(generationResult, { allowOpenHands }),
