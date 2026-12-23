@@ -152,7 +152,7 @@ def main() -> int:
             smoke = workspace.execute_command(
                 "python -c \"from pathlib import Path; "
                 "p=Path('/workspace/openhands-hardened-smoke.txt'); "
-                "p.write_text('openhands-hardened-workspace-ok\\\\n',encoding='utf-8'); "
+                "p.write_text('openhands-hardened-workspace-ok\\n',encoding='utf-8'); "
                 "print(p.read_text(encoding='utf-8').strip())\""
             )
             if smoke.exit_code != 0 or "openhands-hardened-workspace-ok" not in smoke.stdout:
