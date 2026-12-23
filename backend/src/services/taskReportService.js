@@ -1533,7 +1533,7 @@ function createDeterministicExecutionReport(task, steps, { now = () => new Date(
                         : typeof output?.result === "string" ? output.result
                             : null;
             const description = detail
-                ? detail.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 700)
+                ? detail.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 700)
                 : "Step completed; its structured output remains available in the task activity.";
             return `Step ${step.stepNumber}: ${safeExecutionLabel(step.title || step.toolName)} — ${description}`;
         });
@@ -1572,8 +1572,8 @@ function createDeterministicExecutionReport(task, steps, { now = () => new Date(
 
 function safeExecutionLabel(value) {
     return String(value || "Workspace operation")
-        .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-        .replace(/\\s+/g, " ")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
         .trim()
         .slice(0, 160);
 }
