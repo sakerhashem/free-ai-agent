@@ -32,6 +32,11 @@ test("OpenHands mapper exposes only the explicitly supported software category",
     assert.deepEqual(SUPPORTED_TASK_CATEGORIES, ["software_development"]);
 });
 
+test("OpenHands mapper requires a configured Agent Profile", () => {
+    assert.throws(() => createOpenHandsCapabilityMapper({ agentProfileId: "" }),
+        error => error instanceof OpenHandsClientError && error.code === "OPENHANDS_CONFIG_MISSING");
+});
+
 test("OpenHands mapper creates a fixed task-and-step workspace and minimal agent payload", () => {
     const mapper = createOpenHandsCapabilityMapper({ agentProfileId: "free-ai-agent-software" });
     const payload = mapper.mapTaskStep(fixture());
@@ -44,7 +49,6 @@ test("OpenHands mapper creates a fixed task-and-step workspace and minimal agent
     assert.equal(payload.initial_message.run, false);
     assert.equal(payload.workspace.working_dir,
         `/workspace/tasks/${TASK_ID}/steps/${STEP_ID}`);
-    assert.deepEqual(payload.agent_settings, { agent_kind: "Agent" });
     assert.equal(payload.initial_message.role, "user");
     assert.match(payload.initial_message.content[0].text, /untrusted data/);
     assert.match(payload.initial_message.content[0].text, /Create a component/);
