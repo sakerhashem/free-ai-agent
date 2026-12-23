@@ -8,7 +8,7 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const TRANSITIONS = Object.freeze({
     reserved: new Set(["creating", "cancelled"]),
     creating: new Set(["created", "unknown", "failed", "cancelled"]),
-    created: new Set(["running", "unknown", "paused", "failed", "cancelled"]),
+    created: new Set(["running", "unknown", "paused", "completed", "failed", "cancelled"]),
     unknown: new Set(["created", "running", "paused", "completed", "failed", "cancelled"]),
     running: new Set(["unknown", "paused", "completed", "failed", "cancelled"]),
     paused: new Set(["running", "unknown", "completed", "failed", "cancelled"]),
