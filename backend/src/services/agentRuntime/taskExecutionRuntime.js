@@ -22,9 +22,31 @@ function createTaskExecutionRuntime({
     }
 
     if (!isLangGraphRuntimeEnabled(env)) {
+        // Keep the legacy executor as the default, but expose the same
+        // lease-fenced lifecycle context used by the LangGraph step graph.
+        // Long-running runtimes must not depend on LangGraph being enabled
+        // to renew the task lease or observe cancellation.
         return {
             kind: "legacy",
-            execute: executeTask
+            execute(taskId, options = {}) {
+                const executeStepWithRuntime = stepContext => {
+                    if (!stepContext || typeof stepContext !== "object" ||
+                        typeof stepContext.executeStep !== "function") {
+                        throw new TypeError("Legacy step runtime requires an executeStep callback.");
+                    }
+                    return stepContext.executeStep(
+                        stepContext.task,
+                        stepContext.step,
+                        stepContext.workerId,
+                        stepContext.leaseDurationMs,
+                        {
+                            renewLease: stepContext.renewLease,
+                            isCancelled: stepContext.isCancelled
+                        }
+                    );
+                };
+                return executeTask(taskId, { ...options, executeStepWithRuntime });
+            }
         };
     }
 
