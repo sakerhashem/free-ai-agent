@@ -128,7 +128,7 @@ function createOpenHandsAgentServerClient({
         });
     }
 
-    async function request(path, { method = "GET", body } = {}) {
+    async function request(path, { method = "GET", body, signal } = {}) {
         const url = new URL(path, origin);
         const allowedPath = [
             "/health",
@@ -154,14 +154,21 @@ function createOpenHandsAgentServerClient({
                     ...(body === undefined ? {} : { "Content-Type": "application/json" })
                 },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-                signal: AbortSignal.timeout(timeoutMs),
+                signal: signal && typeof AbortSignal.any === "function"
+                    ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal])
+                    : AbortSignal.timeout(timeoutMs),
                 redirect: "error"
             });
         } catch (error) {
+            const aborted = signal?.aborted === true;
             const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
             throw new OpenHandsClientError(
-                timedOut ? "OpenHands Agent Server request timed out." : "OpenHands Agent Server is unreachable.",
-                { code: timedOut ? "OPENHANDS_TIMEOUT" : "OPENHANDS_UNAVAILABLE", cause: error }
+                aborted
+                    ? "OpenHands Agent Server request was aborted."
+                    : timedOut
+                        ? "OpenHands Agent Server request timed out."
+                        : "OpenHands Agent Server is unreachable.",
+                { code: aborted ? "OPENHANDS_ABORTED" : timedOut ? "OPENHANDS_TIMEOUT" : "OPENHANDS_UNAVAILABLE", cause: error }
             );
         }
 
@@ -236,10 +243,11 @@ function createOpenHandsAgentServerClient({
         healthCheck: () => request("/health"),
         readinessCheck: () => request("/ready"),
         getServerInfo: () => request("/server_info"),
-        startConversation: async payload => {
+        startConversation: async (payload, options = {}) => {
             const result = await request("/api/conversations", {
                 method: "POST",
-                body: validateStartConversationPayload(payload)
+                body: validateStartConversationPayload(payload),
+                signal: options.signal
             });
             if (!result.data || typeof result.data.id !== "string" ||
                 !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.data.id)) {
@@ -249,16 +257,16 @@ function createOpenHandsAgentServerClient({
             }
             return result;
         },
-        getConversation: conversationId =>
-            request(`/api/conversations/${validateConversationId(conversationId)}`),
-        getFinalResponse: conversationId =>
-            request(`/api/conversations/${validateConversationId(conversationId)}/agent_final_response`),
-        runConversation: conversationId =>
-            request(`/api/conversations/${validateConversationId(conversationId)}/run`, { method: "POST" }),
-        interruptConversation: conversationId =>
-            request(`/api/conversations/${validateConversationId(conversationId)}/interrupt`, { method: "POST" }),
-        pauseConversation: conversationId =>
-            request(`/api/conversations/${validateConversationId(conversationId)}/pause`, { method: "POST" })
+        getConversation: (conversationId, options = {}) =>
+            request(`/api/conversations/${validateConversationId(conversationId)}`, { signal: options.signal }),
+        getFinalResponse: (conversationId, options = {}) =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/agent_final_response`, { signal: options.signal }),
+        runConversation: (conversationId, options = {}) =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/run`, { method: "POST", signal: options.signal }),
+        interruptConversation: (conversationId, options = {}) =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/interrupt`, { method: "POST", signal: options.signal }),
+        pauseConversation: (conversationId, options = {}) =>
+            request(`/api/conversations/${validateConversationId(conversationId)}/pause`, { method: "POST", signal: options.signal })
     });
 }
 
