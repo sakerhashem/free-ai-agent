@@ -34,7 +34,6 @@ function delay(ms, signal) {
             signal?.removeEventListener("abort", onAbort);
             resolve();
         }, ms);
-        timer.unref?.();
         function onAbort() {
             clearTimeout(timer);
             signal?.removeEventListener("abort", onAbort);
@@ -161,8 +160,15 @@ function createOpenHandsExecutionRunner({
 
         async function resolveRemoteState(remote) {
             if (remote.status === "finished") {
-                const final = await client.getFinalResponse(conversationId, { signal: heartbeat.signal });
-                await assertOwned();
+                let final;
+                try {
+                    final = await client.getFinalResponse(conversationId, { signal: heartbeat.signal });
+                    await assertOwned();
+                } catch (error) {
+                    await assertOwned();
+                    await markUnknown(normalizeUpstreamErrorCode(error));
+                    return { kind: "reconciliation_required", conversationId, errorCode: normalizeUpstreamErrorCode(error) };
+                }
                 const response = final?.data?.response;
                 if (typeof response !== "string" || !response.trim() ||
                     Buffer.byteLength(response, "utf8") > MAX_FINAL_RESPONSE_BYTES) {
@@ -323,8 +329,16 @@ function createOpenHandsExecutionRunner({
                 }
             }
 
-            await markUnknown("OPENHANDS_RUN_TIMEOUT");
-            return { kind: "deferred", conversationId, errorCode: "OPENHANDS_RUN_TIMEOUT" };
+            try {
+                await client.interruptConversation(conversationId, { signal: heartbeat.signal });
+                await assertOwned();
+                await transition("paused", { errorCode: "OPENHANDS_RUN_TIMEOUT" });
+                return { kind: "deferred", conversationId, errorCode: "OPENHANDS_RUN_TIMEOUT", upstreamStatus: "paused" };
+            } catch (error) {
+                await assertOwned();
+                await markUnknown(normalizeUpstreamErrorCode(error));
+                return { kind: "deferred", conversationId, errorCode: "OPENHANDS_RUN_TIMEOUT", reconciliationRequired: true };
+            }
         } catch (error) {
             if (heartbeat.lost) {
                 heartbeat.assertOwned();
