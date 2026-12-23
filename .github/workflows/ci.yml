@@ -63,3 +63,16 @@ jobs:
         run: npm run lint
       - name: Build frontend
         run: npm run build
+
+  openhands-poc-static:
+    name: OpenHands POC syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Validate local smoke-test syntax
+        run: python -m py_compile backend/openhands-poc/smoke_docker_workspace.py backend/openhands-poc/smoke_hardened_docker_workspace.py

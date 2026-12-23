@@ -4,30 +4,14 @@ This is a **local-only, disposable sandbox smoke test** for the pinned OpenHands
 v1.73.1 workspace package and Agent Server image. It is not connected to the
 Free AI Agent worker, LangGraph, Prisma, Render, or production tasks.
 
-## What this test proves
+## Existing basic smoke test
 
-- The pinned Agent Server image can be started as a disposable Docker workspace.
-- The workspace API becomes ready and accepts a harmless file-write/read command.
-- The test runs with `public=False`, no host volume mounts, and no forwarded
-  environment variables.
-- The SDK context manager exits and performs container cleanup.
+The basic test proves that the pinned Agent Server image starts as a disposable
+Docker workspace, becomes healthy, accepts a harmless file-write/read command,
+and is cleaned up by the SDK context manager. It uses `public=False`, no host
+volume mounts, and no forwarded environment variables.
 
-It does **not** prove outbound-network restrictions, container hardening, resource
-quotas, restart reconciliation, the Node.js HTTP adapter, or end-to-end LLM
-execution. Those remain separate acceptance checks.
-
-## Prerequisites
-
-- Docker Desktop installed and running on Windows, macOS, or Linux.
-- Python **3.14 recommended** (the pinned LiteLLM dependency supports Python
-  3.10 through 3.14; Python 3.15 is not supported by this dependency set).
-- Network access to pull
-  `ghcr.io/openhands/agent-server:1.73.1-python` the first time.
-- No LLM API key, application secret, database URL, or Render setting is needed.
-
-## Run on Windows PowerShell
-
-From the repository root:
+Run it from the repository root:
 
 ```powershell
 docker context use desktop-linux
@@ -40,35 +24,53 @@ python -m pip check
 python backend/openhands-poc/smoke_docker_workspace.py
 ```
 
-The script exits with code 0 and prints JSON with `"status": "passed"` when
-the disposable workspace starts and the harmless command succeeds. It exits
-non-zero with a short diagnostic if Docker, image pulling, readiness, or command
-execution fails.
+## Hardened local smoke test
 
-See [SMOKE_TEST_RESULTS.md](./SMOKE_TEST_RESULTS.md) for the successful local
-Windows/Docker Desktop run recorded on 2026-12-23.
-
-After it exits, inspect Docker Desktop or run:
+After installing the pinned requirements above, run:
 
 ```powershell
-docker ps --filter "ancestor=ghcr.io/openhands/agent-server:1.73.1-python"
+python backend/openhands-poc/smoke_hardened_docker_workspace.py
 ```
 
-The smoke-test container should no longer be running. The image may remain cached.
+This second test:
+- creates a temporary Docker bridge network with `--internal` (no external route);
+- starts the Agent Server with `public=False`, no host mounts, and no forwarded environment variables;
+- applies a 2 GiB memory limit, 1 CPU limit, and 256 PID limit before running any workspace command;
+- inspects Docker's actual container configuration and fails if privileged mode, host mounts, non-loopback published ports, or missing resource limits are found;
+- probes a direct external IP connection and fails if egress succeeds;
+- writes and reads one harmless marker file inside `/workspace`;
+- removes the disposable container through the SDK context manager and removes the temporary Docker network.
+
+The test does **not** create an OpenHands conversation, call an LLM, access the
+Free AI Agent backend, or run a production task. It does not prove complete
+container hardening, host-kernel isolation, restart reconciliation, or the
+security of a remote Agent Server deployment. Resource limits are applied with
+`docker update` immediately after the Agent Server starts and before any
+workspace command; a hardened production image/deployment must enforce limits
+at container creation time.
+
+## Prerequisites
+
+- Docker Desktop installed and running on Windows, macOS, or Linux.
+- Python **3.14 recommended** (the pinned LiteLLM dependency supports Python
+  3.10 through 3.14; Python 3.15 is not supported by this dependency set).
+- Network access to pull
+  `ghcr.io/openhands/agent-server:1.73.1-python` the first time.
+- No LLM API key, application secret, database URL, or Render setting is needed.
 
 ## Security boundaries
 
-- Run this only on a development machine with Docker Desktop; the local SDK
-  process controls the Docker daemon and therefore has powerful host-side access.
-- The agent container is started with `public=False`; do not change this to
-  `true` or publish its port on a LAN/public interface.
-- The test explicitly passes no host volumes and forwards no environment
-  variables. Do not mount the repository, home directory, Docker socket, or
-  application secrets into the agent container.
-- Do not add `LLM_API_KEY`, `OPENHANDS_AGENT_SERVER_API_KEY`, database URLs,
-  or other credentials to this smoke test.
-- The test uses no agent conversation and performs no network research or
-  external side effect. The only write is a marker file inside the disposable
-  container.
+- Run only on a development machine with Docker Desktop; the local SDK process
+  controls the Docker daemon and therefore has powerful host-side access.
+- Do not change `public=False` to `true` or publish the Agent Server on a
+  LAN/public interface.
+- Do not mount the repository, home directory, Docker socket, or application
+  secrets into the agent container.
+- Do not add provider keys, `OPENHANDS_AGENT_SERVER_API_KEY`, database URLs,
+  or other credentials to either smoke test.
+- A passing local test is a prerequisite for, not approval of, worker wiring or
+  production execution.
 
-A passing smoke test is a prerequisite for, not approval of, any worker wiring.
+See [SMOKE_TEST_RESULTS.md](./SMOKE_TEST_RESULTS.md) for the recorded basic
+smoke test. The hardened test must be run separately; its result must not be
+marked passed until it has actually completed on the developer machine.
