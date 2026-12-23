@@ -146,6 +146,18 @@ async function getAgentTask(id) {
             steps: {
                 orderBy: {
                     stepNumber: "asc"
+                },
+                include: {
+                    openHandsExecution: {
+                        select: {
+                            status: true,
+                            lastErrorCode: true,
+                            lastSyncedAt: true,
+                            startedAt: true,
+                            finishedAt: true,
+                            updatedAt: true
+                        }
+                    }
                 }
             },
             project: { select: { id: true, name: true } },
