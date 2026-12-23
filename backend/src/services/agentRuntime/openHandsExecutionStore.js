@@ -5,6 +5,7 @@ const OPENHANDS_EXECUTION_STATUSES = Object.freeze([
     "completed", "failed", "cancelled"
 ]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+const MAX_FINAL_RESPONSE_BYTES = 20 * 1024;
 const TRANSITIONS = Object.freeze({
     reserved: new Set(["creating", "cancelled"]),
     creating: new Set(["created", "unknown", "failed", "cancelled"]),
@@ -23,6 +24,18 @@ class OpenHandsExecutionError extends Error {
         this.name = "OpenHandsExecutionError";
         this.code = code;
     }
+}
+
+function validateFinalOutput(output) {
+    if (!output || typeof output !== "object" || Array.isArray(output) ||
+        Object.keys(output).length !== 1 || typeof output.response !== "string" ||
+        !output.response.trim() || Buffer.byteLength(output.response, "utf8") > MAX_FINAL_RESPONSE_BYTES) {
+        throw new OpenHandsExecutionError(
+            "OPENHANDS_INVALID_OUTPUT",
+            "Completed OpenHands output must contain one non-empty response string within the 20 KB limit."
+        );
+    }
+    return { response: output.response };
 }
 
 function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new Date() } = {}) {
@@ -81,7 +94,7 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
         }
     }
 
-    async function transition({ executionId, workerId, status, conversationId, errorCode }) {
+    async function transition({ executionId, workerId, status, conversationId, errorCode, output }) {
         if (!OPENHANDS_EXECUTION_STATUSES.includes(status)) {
             throw new OpenHandsExecutionError("OPENHANDS_INVALID_STATUS", "Unsupported OpenHands execution status.");
         }
@@ -95,8 +108,24 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
         }
 
         const current = await getOwnedExecution(executionId, workerId);
-        if (!TRANSITIONS[current.status]?.has(status)) {
+        const normalizedOutput = output === undefined ? undefined : validateFinalOutput(output);
+        if (normalizedOutput && status !== "completed") {
+            throw new OpenHandsExecutionError("OPENHANDS_INVALID_OUTPUT", "OpenHands output may only be stored with the completed state.");
+        }
+        if (status === "completed" && !normalizedOutput && !current.output) {
+            throw new OpenHandsExecutionError("OPENHANDS_OUTPUT_REQUIRED", "A completed OpenHands execution must persist its final output.");
+        }
+        if (current.output && normalizedOutput &&
+            (current.output.response !== normalizedOutput.response)) {
+            throw new OpenHandsExecutionError("OPENHANDS_OUTPUT_CONFLICT", "The completed OpenHands output is immutable.");
+        }
+        const outputRecovery = current.status === "completed" && status === "completed" &&
+            Boolean(normalizedOutput) && !current.output;
+        if (!TRANSITIONS[current.status]?.has(status) && !outputRecovery) {
             if (current.status === status && (!conversationId || current.conversationId === conversationId)) {
+                if (normalizedOutput && current.output) {
+                    return { changed: false, execution: current };
+                }
                 return { changed: false, execution: current };
             }
             throw new OpenHandsExecutionError("OPENHANDS_INVALID_TRANSITION", "OpenHands execution state transition is not allowed.");
@@ -131,6 +160,7 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
                 status,
                 ...(conversationId ? { conversationId } : {}),
                 lastErrorCode: errorCode || null,
+                ...(normalizedOutput ? { output: normalizedOutput } : {}),
                 lastSyncedAt: timestamp,
                 ...(status === "running" && !current.startedAt ? { startedAt: timestamp } : {}),
                 ...(TERMINAL_STATUSES.has(status) ? { finishedAt: timestamp } : {})
