@@ -18,7 +18,7 @@ const STEP = {
 };
 const PAYLOAD = {
     conversation_runtime: "docker",
-    workspace: { kind: "LocalWorkspace", working_dir: `/workspace/tasks/${TASK_ID}/steps/${STEP_ID}` }
+    workspace: { kind: "LocalWorkspace", working_dir: "/workspace" }
 };
 
 function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], finalResponse = "Created marker file.", failCreate = null, failRun = null, cancel = false, leaseResults = [true] } = {}) {
