@@ -78,6 +78,8 @@ function createTaskExecutionRuntime({
                     workerId: Annotation(),
                     leaseDurationMs: Annotation(),
                     executeStep: Annotation(),
+                    renewLease: Annotation(),
+                    isCancelled: Annotation(),
                     execution: Annotation()
                 });
                 const stepGraph = new StateGraph(StepState)
@@ -86,7 +88,8 @@ function createTaskExecutionRuntime({
                             state.task,
                             state.step,
                             state.workerId,
-                            state.leaseDurationMs
+                            state.leaseDurationMs,
+                            { renewLease: state.renewLease, isCancelled: state.isCancelled }
                         )
                     }))
                     .addEdge(START, "execute_persisted_step")
