@@ -17,7 +17,7 @@ Run it from the repository root:
 docker context use desktop-linux
 docker version
 py -3.14 -m venv .venv-openhands-poc
-.\\.venv-openhands-poc\\Scripts\\Activate.ps1
+.\.venv-openhands-poc\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r backend/openhands-poc/requirements.txt
 python -m pip check
