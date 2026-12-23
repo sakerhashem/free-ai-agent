@@ -112,7 +112,7 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
         if (normalizedOutput && status !== "completed") {
             throw new OpenHandsExecutionError("OPENHANDS_INVALID_OUTPUT", "OpenHands output may only be stored with the completed state.");
         }
-        if (status === "completed" && !normalizedOutput && !current.output) {
+        if (status === "completed" && current.status !== "completed" && !normalizedOutput && !current.output) {
             throw new OpenHandsExecutionError("OPENHANDS_OUTPUT_REQUIRED", "A completed OpenHands execution must persist its final output.");
         }
         if (current.output && normalizedOutput &&
