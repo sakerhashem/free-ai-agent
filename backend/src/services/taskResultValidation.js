@@ -188,6 +188,34 @@ function hasSubstantiveResearchContent(report, task) {
 }
 
 function hasValidClaimEvidenceStructure(report) {
+    if (report?.reportType === "software_execution") {
+        const snapshot = report.claimEvidenceSnapshot;
+        if (
+            report.format !== REPORT_FORMAT_V2 ||
+            report.claimEvidenceVersion !== CLAIM_EVIDENCE_VERSION ||
+            !Array.isArray(report.claimEvidence) ||
+            report.claimEvidence.length !== 0 ||
+            !Array.isArray(report.findings) ||
+            !report.findings.every(item => typeof item === "string" && item.trim()) ||
+            !Array.isArray(report.comparisons) || report.comparisons.length !== 0 ||
+            !Array.isArray(report.conclusions) ||
+            !report.conclusions.every(item => typeof item === "string" && item.trim()) ||
+            !Array.isArray(report.missingInformation) ||
+            !report.missingInformation.every(item => typeof item === "string") ||
+            !snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+            Object.keys(snapshot).some(field => !["sources", "claimEvidenceHmac"].includes(field)) ||
+            !Array.isArray(snapshot.sources) || snapshot.sources.length !== 0 ||
+            typeof snapshot.claimEvidenceHmac !== "string" ||
+            !/^[a-f0-9]{64}$/.test(snapshot.claimEvidenceHmac)
+        ) return false;
+        try {
+            const expected = Buffer.from(createClaimEvidenceHmac(report), "hex");
+            const provided = Buffer.from(snapshot.claimEvidenceHmac, "hex");
+            return expected.length === provided.length && timingSafeEqual(expected, provided);
+        } catch {
+            return false;
+        }
+    }
     if (report?.claimEvidence === undefined) {
         return report?.format === LEGACY_REPORT_FORMAT &&
             report?.claimEvidenceVersion === undefined &&

@@ -1497,6 +1497,87 @@ function createTaskReportService({
     };
 }
 
+
+function createDeterministicExecutionReport(task, steps, { now = () => new Date() } = {}) {
+    if (
+        task?.plan?.taskClassification?.category !== "software_development" ||
+        !Array.isArray(steps) ||
+        steps.length === 0 ||
+        steps.some(step =>
+            step.status !== "completed" ||
+            !["workspace_edit", "workspace_command"].includes(step.toolName) ||
+            !hasUsableStepOutput(step.output, step.toolName)
+        )
+    ) {
+        const error = new Error("Deterministic execution reports are only available for completed OpenHands workspace tasks.");
+        error.errorCategory = "permanent";
+        error.service = "task_report_output";
+        throw error;
+    }
+    if (typeof task?.id !== "string" || !task.id.trim()) {
+        const error = new Error("Final report signing requires a persisted task identity.");
+        error.errorCategory = "permanent";
+        error.service = "task_report_output";
+        throw error;
+    }
+    assertClaimEvidenceSecret();
+
+    const findings = [...steps]
+        .sort((a, b) => a.stepNumber - b.stepNumber)
+        .map(step => {
+            const output = step.output;
+            const detail = typeof output === "string"
+                ? output
+                : typeof output?.summary === "string" ? output.summary
+                    : typeof output?.message === "string" ? output.message
+                        : typeof output?.result === "string" ? output.result
+                            : null;
+            const description = detail
+                ? detail.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 700)
+                : "Step completed; its structured output remains available in the task activity.";
+            return `Step ${step.stepNumber}: ${safeExecutionLabel(step.title || step.toolName)} — ${description}`;
+        });
+    const report = {
+        format: REPORT_FORMAT,
+        taskId: task.id,
+        generatedAt: now().toISOString(),
+        reportType: "software_execution",
+        summary: `Software execution completed successfully across ${steps.length} workspace step(s). The entries below summarize recorded execution output; no independent source-based verification is implied.`,
+        findings,
+        comparisons: [],
+        conclusions: ["All planned OpenHands workspace steps completed and their outputs were persisted."],
+        missingInformation: ["This execution report does not independently verify the resulting repository state or run additional tests beyond the recorded workspace steps."],
+        claimEvidenceVersion: CLAIM_EVIDENCE_VERSION,
+        claimEvidence: [],
+        claimEvidenceSnapshot: { sources: [] },
+        stepResults: [...steps].sort((a, b) => a.stepNumber - b.stepNumber).map(step => ({
+            stepNumber: step.stepNumber,
+            title: step.title,
+            toolName: step.toolName,
+            outputDigest: createStepOutputDigest(step.output)
+        })),
+        provider: null,
+        model: null
+    };
+    signFinalReport(report);
+    if (Buffer.byteLength(JSON.stringify(report), "utf8") > MAX_FINAL_REPORT_BYTES ||
+        !isValidFinalReport(report, steps, task)) {
+        const error = new Error("Deterministic software execution report failed the persistence integrity validator.");
+        error.errorCategory = "permanent";
+        error.service = "task_report_output";
+        throw error;
+    }
+    return report;
+}
+
+function safeExecutionLabel(value) {
+    return String(value || "Workspace operation")
+        .replace(/[\u0000-\u001f\u007f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
+}
+
 module.exports = createTaskReportService();
 module.exports.createTaskReportService = createTaskReportService;
 module.exports.parseReport = parseReport;
@@ -1513,6 +1594,7 @@ module.exports.validateReportSources = validateReportSources;
 module.exports.collectEvidenceSources = collectEvidenceSources;
 module.exports.collectSearchSourceUrls = collectSearchSourceUrls;
 module.exports.collectExtractedSourceUrls = collectExtractedSourceUrls;
+module.exports.createDeterministicExecutionReport = createDeterministicExecutionReport;
 module.exports.selectEvidenceSources = selectEvidenceSources;
 module.exports.normalizeEvidenceText = normalizeEvidenceText;
 module.exports.buildValidatedSourceMap = buildValidatedSourceMap;

@@ -2,6 +2,7 @@ const { randomUUID } = require("node:crypto");
 const prisma = require("../database/prismaClient");
 const { SAFE_TOOLS } = require("./taskTools");
 const createFinalReport = require("./taskReportService");
+const { createDeterministicExecutionReport } = require("./taskReportService");
 const {
     hasUsableStepOutput,
     isValidFinalReport,
@@ -1116,7 +1117,11 @@ function createTaskExecutionService({
                     isValidFinalReport(finalTask.result, finalTask.steps, finalTask);
                 const report = reusedReport
                     ? finalTask.result
-                    : await createReport(finalTask, finalTask.steps);
+                    : finalTask.plan?.taskClassification?.category === "software_development" &&
+                        finalTask.steps.length > 0 &&
+                        finalTask.steps.every(step => ["workspace_edit", "workspace_command"].includes(step.toolName))
+                        ? createDeterministicExecutionReport(finalTask, finalTask.steps)
+                        : await createReport(finalTask, finalTask.steps);
                 executionStage = "report_validation";
                 if ((!reusedReport &&
                         (report?.format !== REPORT_FORMAT_V2 || report?.taskId !== finalTask.id)) ||
