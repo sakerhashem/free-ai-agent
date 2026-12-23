@@ -1280,3 +1280,39 @@ test("fails closed when a software development step has no explicitly enabled Op
     assert.equal(db.state.task.status, "failed");
     assert.equal(db.state.steps[0].status, "failed");
 });
+
+
+test("pauses an OpenHands step for approval and resumes it after the step is approved", async () => {
+    const db = fakePrisma({
+        steps: [makeStep(1, { toolName: "workspace_command" })],
+        task: {
+            title: "Implement a code change",
+            description: "Modify the application source.",
+            plan: { taskClassification: { category: "software_development" }, steps: [] }
+        }
+    });
+    let runnerCalls = 0;
+    const openHandsRunner = {
+        run: async ({ step }) => {
+            runnerCalls += 1;
+            return step.approvalStatus === "approved"
+                ? { kind: "completed", output: { response: "Command completed." } }
+                : { kind: "awaiting_approval", upstreamStatus: "waiting_for_confirmation" };
+        }
+    };
+    const service = makeService(db, {});
+    const first = await service.executeTask("task-1", { workerId: "worker-test", openHandsRunner });
+    assert.equal(first.kind, "approval_required");
+    assert.equal(db.state.steps[0].status, "awaiting_approval");
+    assert.equal(db.state.steps[0].requiresApproval, true);
+    assert.equal(db.state.steps[0].approvalStatus, "pending");
+    assert.equal(db.state.task.status, "awaiting_approval");
+
+    db.state.steps[0].approvalStatus = "approved";
+    db.state.steps[0].status = "retrying";
+    db.state.task.status = "planned";
+    const second = await service.executeTask("task-1", { workerId: "worker-test", openHandsRunner });
+    assert.equal(second.kind, "completed");
+    assert.equal(runnerCalls, 2);
+    assert.equal(db.state.steps[0].status, "completed");
+});
