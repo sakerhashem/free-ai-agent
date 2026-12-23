@@ -894,6 +894,23 @@ function Tasks() {
                                                     Export Markdown
                                                 </button>
                                             </div>
+                                            {report.reportType === "software_execution" && (
+                                                <section className="task-report-missing" aria-label="Software execution report type">
+                                                    <h5>Software execution record</h5>
+                                                    <p>This report summarizes recorded OpenHands workspace outputs. It is not independent verification of the resulting code, repository state, or test coverage.</p>
+                                                    {Array.isArray(report.stepResults) && report.stepResults.length > 0 && (
+                                                        <ol className="task-report-execution-steps">
+                                                            {report.stepResults.map((step, index) => (
+                                                                <li key={step.stepNumber ?? index}>
+                                                                    <strong>Step {step.stepNumber ?? index + 1}: </strong>
+                                                                    {typeof step.title === "string" ? step.title : "Workspace operation"}
+                                                                    {typeof step.toolName === "string" && <span> · {step.toolName.replaceAll("_", " ")}</span>}
+                                                                </li>
+                                                            ))}
+                                                        </ol>
+                                                    )}
+                                                </section>
+                                            )}
                                             <section>
                                                 <h5>Summary</h5>
                                                 <p>{typeof report.summary === "string" && report.summary.trim() ? report.summary : "No summary is available in this stored report."}</p>
