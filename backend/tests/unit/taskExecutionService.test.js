@@ -1208,3 +1208,28 @@ test("includes prior extracted webpage text as untrusted analysis context", () =
     assert.match(text, /renewable capacity increased in Belgium/);
     assert.match(text, /untrusted reference data/);
 });
+
+test("runtime receives lease-fenced renewal and cancellation callbacks", async () => {
+    const db = fakePrisma();
+    const service = makeService(db, { analyze_text: textTool });
+    let runtimeContext;
+
+    const result = await service.executeTask("task-1", {
+        executeStepWithRuntime: async context => {
+            runtimeContext = context;
+            assert.equal(await context.renewLease(), true);
+            assert.equal(await context.isCancelled(), false);
+            return context.executeStep(
+                context.task,
+                context.step,
+                context.workerId,
+                context.leaseDurationMs
+            );
+        }
+    });
+
+    assert.equal(result.kind, "completed");
+    assert.equal(typeof runtimeContext.renewLease, "function");
+    assert.equal(typeof runtimeContext.isCancelled, "function");
+    assert.equal(db.state.steps[0].status, "completed");
+});
