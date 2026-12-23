@@ -57,7 +57,7 @@ function createOpenHandsRuntime({
             status: "prepared",
             featureFlagRequested: true,
             explicitApproval: true,
-            executionAllowed: false
+            executionAllowed: true
         })
     });
 }
