@@ -61,7 +61,7 @@ function createOpenHandsExecutionRunner({
     now = () => Date.now(),
     sleep = delay
 } = {}) {
-    if (!client || typeof client.startConversation !== "function" ||
+    if (!client || typeof client.getServerInfo !== "function" || typeof client.startConversation !== "function" ||
         typeof client.getConversation !== "function" ||
         typeof client.getFinalResponse !== "function" ||
         typeof client.runConversation !== "function" ||
@@ -205,6 +205,16 @@ function createOpenHandsExecutionRunner({
         try {
             await heartbeat.start();
             await assertOwned();
+
+            const serverInfo = await client.getServerInfo({ signal: heartbeat.signal });
+            await assertOwned();
+            const availableRuntimes = serverInfo?.data?.available_conversation_runtimes;
+            if (!Array.isArray(availableRuntimes) || !availableRuntimes.includes("docker")) {
+                throw new OpenHandsRunnerError(
+                    "OPENHANDS_DOCKER_RUNTIME_UNAVAILABLE",
+                    "The Agent Server does not advertise the Docker conversation runtime."
+                );
+            }
 
             const cancelledBeforeReserve = await isCancelled();
             await assertOwned();
