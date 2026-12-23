@@ -1233,3 +1233,50 @@ test("runtime receives lease-fenced renewal and cancellation callbacks", async (
     assert.equal(typeof runtimeContext.isCancelled, "function");
     assert.equal(db.state.steps[0].status, "completed");
 });
+
+
+test("executes eligible OpenHands steps and persists the final output under the task lease", async () => {
+    const db = fakePrisma({
+        steps: [makeStep(1, { toolName: "workspace_edit", description: "Implement the requested source change." })],
+        task: {
+            title: "Implement a code change",
+            description: "Modify the application source and add tests.",
+            plan: { taskClassification: { category: "software_development" }, steps: [] }
+        }
+    });
+    const runnerCalls = [];
+    const service = makeService(db, {}, {
+        openHandsRunner: null
+    });
+    const openHandsRunner = {
+        run: async context => {
+            runnerCalls.push(context);
+            return { kind: "completed", conversationId: "123e4567-e89b-42d3-a456-426614174099", output: { response: "Updated src/app.js and added a regression test." } };
+        }
+    };
+    const result = await service.executeTask("task-1", {
+        workerId: "worker-test",
+        openHandsRunner
+    });
+
+    assert.equal(result.kind, "completed");
+    assert.equal(runnerCalls.length, 1);
+    assert.equal(runnerCalls[0].task.id, "task-1");
+    assert.equal(runnerCalls[0].step.id, "step-1");
+    assert.equal(typeof runnerCalls[0].renewLease, "function");
+    assert.equal(typeof runnerCalls[0].isCancelled, "function");
+    assert.equal(db.state.steps[0].status, "completed");
+    assert.deepEqual(db.state.steps[0].output, { response: "Updated src/app.js and added a regression test." });
+    assert.equal(db.state.steps[0].attempts, 1);
+});
+
+test("fails closed when a software development step has no explicitly enabled OpenHands runner", async () => {
+    const db = fakePrisma({
+        steps: [makeStep(1, { toolName: "workspace_command" })],
+        task: { plan: { taskClassification: { category: "software_development" }, steps: [] } }
+    });
+    const result = await makeService(db, {}).executeTask("task-1", { workerId: "worker-test" });
+    assert.equal(result.kind, "failed");
+    assert.equal(db.state.task.status, "failed");
+    assert.equal(db.state.steps[0].status, "failed");
+});
