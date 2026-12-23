@@ -83,7 +83,7 @@ def assert_container_policy(agent: dict, network: dict) -> dict:
         raise RuntimeError("Agent Server memory limit missing.")
     if int(host.get("NanoCpus") or 0) < 1_000_000_000:
         raise RuntimeError("Agent Server CPU limit missing.")
-    if int(host.get("PidsLimit") or 0) != PIDS_LIMIT:
+    if int(host.get("PidsLimit") or 0) != int(PIDS_LIMIT):
         raise RuntimeError("Agent Server PID limit missing.")
     if network.get("Internal") is not True:
         raise RuntimeError("Docker network must have Internal=true.")
