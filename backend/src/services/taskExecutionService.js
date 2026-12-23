@@ -346,6 +346,13 @@ function createTaskExecutionService({
     }
 
     function prepareToolInput(step, task = null) {
+        const openHandsTool = step.toolName === "workspace_edit" || step.toolName === "workspace_command";
+        if (openHandsTool) {
+            if (task?.plan?.taskClassification?.category !== "software_development") {
+                throw new TypeError("OpenHands workspace steps are restricted to software_development tasks.");
+            }
+            return { openHands: true, input: null };
+        }
         if (typeof step.toolName !== "string" || !Object.hasOwn(tools, step.toolName)) {
             throw new TypeError(`Tool is not allowed: ${String(step.toolName)}`);
         }
@@ -824,7 +831,7 @@ function createTaskExecutionService({
             for (const step of task.steps) {
                 if (step.status === "completed") continue;
                 try {
-                    prepareToolInput(step);
+                    prepareToolInput(step, task);
                 } catch (error) {
                     return await failTask(task, workerId, safeErrorMessage(error), step, "permanent");
                 }
@@ -868,6 +875,107 @@ function createTaskExecutionService({
 
                 if (step.requiresApproval && step.approvalStatus !== "approved") {
                     return await pauseForApproval(task, step, workerId);
+                }
+
+                if (step.toolName === "workspace_edit" || step.toolName === "workspace_command") {
+                    if (latestTask.plan?.taskClassification?.category !== "software_development" ||
+                        !options.openHandsRunner || typeof options.openHandsRunner.run !== "function") {
+                        return await failTask(
+                            latestTask,
+                            workerId,
+                            "OpenHands execution is not available or this task is not eligible.",
+                            step,
+                            "permanent"
+                        );
+                    }
+
+                    const maxAttempts = Number.isInteger(step.maxAttempts) && step.maxAttempts > 0
+                        ? step.maxAttempts
+                        : 3;
+                    const claim = await withTaskLease(taskId, workerId, leaseDurationMs, transaction =>
+                        transaction.agentTaskStep.updateMany({
+                            where: {
+                                id: step.id,
+                                status: { in: ["pending", "retrying", "awaiting_approval", "running", "failed"] },
+                                attempts: { lt: maxAttempts }
+                            },
+                            data: {
+                                status: "running",
+                                attempts: { increment: 1 },
+                                startedAt: now(),
+                                error: null
+                            }
+                        })
+                    );
+                    if (!claim.owned) return response("in_progress", taskId);
+                    if (claim.value.count !== 1) {
+                        const currentStep = await prismaClient.agentTaskStep.findUnique({ where: { id: step.id } });
+                        if (currentStep?.status === "completed") return null;
+                        return await failTask(latestTask, workerId,
+                            `Maximum attempts (${maxAttempts}) reached for OpenHands step ${step.stepNumber}.`,
+                            currentStep || step, "retry_exhausted");
+                    }
+                    await createTaskEvent(taskId, "step_started", `OpenHands step ${step.stepNumber} started.`,
+                        { stepNumber: step.stepNumber, toolName: step.toolName, runtime: "openhands" }, prismaClient);
+
+                    const openHandsResult = await options.openHandsRunner.run({
+                        task: latestTask,
+                        step,
+                        workerId,
+                        renewLease: async () => {
+                            const renewed = await withTaskLease(taskId, workerId, leaseDurationMs, async () => true);
+                            return renewed.owned === true;
+                        },
+                        isCancelled: async () => {
+                            const current = await readTask(taskId, false);
+                            return !current || current.status === "cancelled";
+                        }
+                    });
+
+                    if (openHandsResult.kind === "completed") {
+                        const output = openHandsResult.output;
+                        const serialized = JSON.stringify(output);
+                        if (serialized === undefined || Buffer.byteLength(serialized) > MAX_OUTPUT_BYTES ||
+                            !hasUsableStepOutput(output, step.toolName)) {
+                            return await failTask(latestTask, workerId,
+                                "OpenHands returned no usable output or exceeded the storage limit.", step, "permanent");
+                        }
+                        const persisted = await withTaskLease(taskId, workerId, leaseDurationMs, async transaction => {
+                            const completed = await transaction.agentTaskStep.updateMany({
+                                where: { id: step.id, status: "running" },
+                                data: { status: "completed", output, error: null, completedAt: now() }
+                            });
+                            if (completed.count !== 1) return { count: 0 };
+                            const progress = await updateProgress(
+                                transaction, taskId, workerId, latestTask.steps.length, null, leaseDurationMs
+                            );
+                            return { count: completed.count, progressCount: progress.count };
+                        });
+                        if (!persisted.owned) return { kind: "lease_lost" };
+                        if (persisted.value.count !== 1) return response("in_progress", taskId);
+                        if (persisted.value.progressCount !== 1) return { kind: "lease_lost" };
+                        await createTaskEvent(taskId, "step_completed", `OpenHands step ${step.stepNumber} completed.`,
+                            { stepNumber: step.stepNumber, toolName: step.toolName, runtime: "openhands" }, prismaClient);
+                        return null;
+                    }
+                    if (openHandsResult.kind === "awaiting_approval") {
+                        return await pauseForApproval(latestTask, step, workerId);
+                    }
+                    if (openHandsResult.kind === "cancelled") return response("cancelled", taskId);
+                    if (openHandsResult.kind === "failed") {
+                        return await failTask(latestTask, workerId,
+                            openHandsResult.errorCode || "OpenHands execution failed.", step, "permanent");
+                    }
+
+                    const deferredCode = openHandsResult.errorCode || "OPENHANDS_RECONCILIATION_REQUIRED";
+                    await releaseTask(taskId, workerId, "execution_failed", deferredCode);
+                    return response("failed", taskId, {
+                        error: deferredCode,
+                        errorCategory: "transient",
+                        retryable: true,
+                        stepId: step.id,
+                        stepNumber: step.stepNumber
+                    });
                 }
 
                 const execution = typeof options.executeStepWithRuntime === "function"
