@@ -157,3 +157,20 @@ test("binds claim data to its exact report item and accepts only safe HTTP citat
         null
     );
 });
+
+test("exports software execution reports with a clear verification disclaimer and step list", async () => {
+    const { buildTaskReportMarkdown } = await import("./taskReport.js");
+    const markdown = buildTaskReportMarkdown({
+        reportType: "software_execution",
+        summary: "Two workspace operations completed.",
+        stepResults: [
+            { stepNumber: 1, title: "Update implementation", toolName: "workspace_edit" },
+            { stepNumber: 2, title: "Run checks", toolName: "workspace_command" }
+        ]
+    }, "Software task");
+
+    assert.match(markdown, /## Execution record/);
+    assert.match(markdown, /not independent verification/i);
+    assert.match(markdown, /1\. Update implementation \(workspace edit\)/);
+    assert.match(markdown, /2\. Run checks \(workspace command\)/);
+});
