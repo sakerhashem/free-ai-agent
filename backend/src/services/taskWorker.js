@@ -355,7 +355,8 @@ function createTaskWorker({
             if (["queued", "planning_failed", "planning"].includes(task.status)) {
                 const planning = await planTask(task, {
                     workerId,
-                    leaseDurationMs: config.leaseDurationMs
+                    leaseDurationMs: config.leaseDurationMs,
+                    openHandsEnabled: Boolean(openHandsRunner)
                 });
                 taskLog("info", "Task planning returned", taskId, { status: planning.kind });
 
@@ -372,7 +373,8 @@ function createTaskWorker({
             const execution = await executionRuntime.execute(taskId, {
                 workerId,
                 leaseDurationMs: config.leaseDurationMs,
-                respectNextRunAt: true
+                respectNextRunAt: true,
+                ...(openHandsRunner ? { openHandsRunner } : {})
             });
             taskLog("info", "Task execution returned", taskId, { status: execution.kind });
 
