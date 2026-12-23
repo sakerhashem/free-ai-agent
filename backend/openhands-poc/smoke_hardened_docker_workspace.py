@@ -161,8 +161,18 @@ def main() -> int:
             result["exit_code"] = smoke.exit_code
             result["stdout"] = smoke.stdout.strip()
 
+        remaining = subprocess.run(
+            ["docker", "inspect", container_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if remaining.returncode == 0:
+            raise RuntimeError("The disposable Agent Server container was not removed.")
+
         result["status"] = "passed"
-        result["container_cleanup"] = "SDK context manager exited"
+        result["container_cleanup"] = "container removal verified"
         print(json.dumps(result, indent=2))
         return 0
     except Exception as error:  # noqa: BLE001 - concise local diagnostic
