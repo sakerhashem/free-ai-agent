@@ -74,3 +74,33 @@ at container creation time.
 See [SMOKE_TEST_RESULTS.md](./SMOKE_TEST_RESULTS.md) for the recorded basic
 smoke test. The hardened test must be run separately; its result must not be
 marked passed until it has actually completed on the developer machine.
+
+
+## Isolated Agent Server + proxy SDK smoke test
+
+The Docker Desktop internal-network configuration used by `DockerWorkspace`
+cannot publish the Agent Server port on all Docker Desktop versions. The
+isolated proxy test uses a project-owned local harness instead:
+
+```powershell
+python backend/openhands-poc/smoke_isolated_proxy_workspace.py
+```
+
+It creates a dedicated internal Docker network, starts the pinned Agent Server
+without publishing a host port, and attaches a small Nginx proxy to both the
+internal network and Docker's ordinary bridge. The proxy publishes a randomly
+assigned port on `127.0.0.1` only and forwards requests to one fixed Agent
+Server network alias. The SDK connects using `RemoteWorkspace` and a temporary
+session API key.
+
+The harness applies memory, CPU, PID, no-new-privileges, and dropped-capability
+settings when creating the Agent Server container. It checks the actual Docker
+configuration, exercises SDK command/upload/download operations, verifies the
+downloaded bytes, and confirms that direct external TCP egress from the Agent
+Server is blocked. Both containers and the temporary network are disposable.
+
+This is still a local proof of concept, not a production security certification.
+The host-side test process controls Docker and the proxy is a deliberately
+narrow network bridge; do not expose its port beyond loopback, add arbitrary
+proxy routes, mount host files, or pass application/provider secrets. The test
+does not create an agent conversation or call an LLM.
