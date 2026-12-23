@@ -21,13 +21,14 @@ const PAYLOAD = {
     workspace: { kind: "LocalWorkspace", working_dir: "/workspace" }
 };
 
-function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], finalResponse = "Created marker file.", failCreate = null, failRun = null, cancel = false, leaseResults = [true] } = {}) {
+function fixture({ existing = null, remoteStatuses = ["idle", "running", "finished"], serverRuntimes = ["local", "docker"], finalResponse = "Created marker file.", failCreate = null, failRun = null, cancel = false, leaseResults = [true] } = {}) {
     const state = {
         execution: existing ? { id: "execution-1", stepId: STEP_ID, idempotencyKey: STEP_ID, conversationId: existing.conversationId || null, status: existing.status } : null,
         calls: [],
         remoteStatuses: [...remoteStatuses],
         transitions: [],
-        leaseResults: [...leaseResults]
+        leaseResults: [...leaseResults],
+        serverRuntimes: [...serverRuntimes]
     };
     const store = {
         getForStep: async () => state.execution,
@@ -51,6 +52,10 @@ function fixture({ existing = null, remoteStatuses = ["idle", "running", "finish
         }
     };
     const client = {
+        getServerInfo: async options => {
+            state.calls.push(["server-info", options?.signal instanceof AbortSignal]);
+            return { data: { available_conversation_runtimes: state.serverRuntimes } };
+        },
         startConversation: async (payload, options) => {
             state.calls.push(["create", payload, options?.signal instanceof AbortSignal]);
             if (failCreate) throw failCreate;
@@ -252,4 +257,17 @@ test("runner does not complete when the agent returns an empty final response", 
     assert.equal(result.kind, "failed");
     assert.equal(result.errorCode, "OPENHANDS_INVALID_FINAL_RESPONSE");
     assert.equal(state.execution.status, "failed");
+});
+
+
+test("runner refuses to reserve or create a conversation when Docker runtime is not advertised", async () => {
+    const { runner, state } = fixture({ serverRuntimes: ["local"] });
+    await assert.rejects(runner.run({
+        task: TASK,
+        step: STEP,
+        workerId: WORKER_ID,
+        renewLease: async () => true
+    }), error => error.code === "OPENHANDS_DOCKER_RUNTIME_UNAVAILABLE");
+    assert.equal(state.calls.some(call => call[0] === "reserve"), false);
+    assert.equal(state.calls.some(call => call[0] === "create"), false);
 });
