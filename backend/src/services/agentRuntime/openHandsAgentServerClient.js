@@ -136,7 +136,7 @@ function createOpenHandsAgentServerClient({
             "/server_info",
             /^\/api\/conversations$/,
             /^\/api\/conversations\/[0-9a-f-]{36}$/,
-            /^\/api\/conversations\/[0-9a-f-]{36}\/(agent_final_response|run|interrupt|pause)$/
+            /^\/api\/conversations\/[0-9a-f-]{36}\/(agent_final_response|run|interrupt|pause|events\/respond_to_confirmation)$/
         ].some(rule => typeof rule === "string" ? rule === url.pathname : rule.test(url.pathname));
         if (url.origin !== origin || !allowedPath || url.search || url.hash || !["GET", "POST"].includes(method)) {
             throw new OpenHandsClientError("OpenHands endpoint is not in the conversation lifecycle allowlist.", {
@@ -266,7 +266,18 @@ function createOpenHandsAgentServerClient({
         interruptConversation: (conversationId, options = {}) =>
             request(`/api/conversations/${validateConversationId(conversationId)}/interrupt`, { method: "POST", signal: options.signal }),
         pauseConversation: (conversationId, options = {}) =>
-            request(`/api/conversations/${validateConversationId(conversationId)}/pause`, { method: "POST", signal: options.signal })
+            request(`/api/conversations/${validateConversationId(conversationId)}/pause`, { method: "POST", signal: options.signal }),
+        respondToConfirmation: (conversationId, accept, reason = "Task-step approval", options = {}) => {
+            if (typeof accept !== "boolean" || typeof reason !== "string" || !reason.trim() || reason.length > 240) {
+                throw new OpenHandsClientError("Confirmation response must include a decision and a bounded reason.", {
+                    code: "OPENHANDS_INVALID_INPUT"
+                });
+            }
+            return request(
+                `/api/conversations/${validateConversationId(conversationId)}/events/respond_to_confirmation`,
+                { method: "POST", body: { accept, reason: reason.trim() }, signal: options.signal }
+            );
+        }
     });
 }
 
