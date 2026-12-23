@@ -138,10 +138,14 @@ All `/api/*` routes require the configured session API key when authentication i
 - [x] Add unit tests for reservation, duplicate requests, lifecycle transitions, conversation identity, and lease loss.
 - [x] Add a read-only runtime status endpoint that never exposes configuration values and hard-blocks execution in this phase.
 - [x] Show the prepared/disabled OpenHands state in the task frontend without implying that an agent is running.
-- [ ] Add a disabled-by-default execution adapter with injected HTTP transport; it must keep task/step lease heartbeats alive during long-running Agent Server runs.
-- [ ] Test authentication headers, schema validation, timeouts, size limits, cancellation, and upstream error mapping using a mock server.
-- [ ] Add no new task tool to the production allowlist yet.
-- [ ] Keep all existing task execution on the current tools.
+- [x] Add a standalone OpenHands execution runner that is not registered with the worker or task-tool registry. It uses an injected Agent Server client, durable store, capability mapper, and lease-heartbeat callback.
+- [x] Poll the pinned `execution_status` values (`idle`, `running`, `paused`, `waiting_for_confirmation`, `finished`, `error`, `stuck`, `deleting`) with bounded intervals and an overall execution limit.
+- [x] Persist a separate `created` state and the server-issued conversation UUID before `POST /run`; the existing Prisma status column is a string, so this state addition needs no schema migration.
+- [x] Reconcile a known conversation after worker restart; use the stable task-step UUID as the reservation idempotency key. A `creating`/`unknown` row without a conversation ID never triggers a second create request.
+- [x] Return approval-required for paused/confirmation states, bound final-response size, interrupt on task cancellation or execution timeout, and fence transitions around upstream calls.
+- [x] Keep the task lease alive via the injected worker/task-fenced renewal callback. The heartbeat renews immediately and every 20 seconds by default; loss aborts requests and prevents subsequent state writes.
+- [x] Add mock-client tests for create/run ordering, recovery, duplicate-create prevention, confirmation, cancellation, lease loss, and invalid final output. Existing client tests cover authentication headers, response limits, timeouts, and upstream error mapping.
+- [x] Add no new task tool to the production allowlist; keep all existing task execution on the current tools.
 
 ### Phase 2 — isolated local proof of concept
 - [x] Add a local smoke-test harness pinned to `openhands-workspace`, SDK, Agent Server package, and image v1.73.1; it launches a disposable DockerWorkspace with `public=False`, no host mounts, and no forwarded environment variables.
@@ -165,7 +169,7 @@ All `/api/*` routes require the configured session API key when authentication i
 
 ## 7. Explicit non-goals
 
-- No OpenHands Agent Server deployment or worker execution is enabled by this persistence milestone.
+- No OpenHands Agent Server deployment or worker execution is enabled by this runner milestone. The runner is a standalone module and is not reachable through the worker, API, or task-tool registry.
 - No automatic worker startup or production feature-flag change.
 - No arbitrary shell, browser, filesystem, or network tool exposed to normal tasks.
 - No replacement of the existing planner, worker, Prisma models, tool registry, report pipeline, or provider router.
