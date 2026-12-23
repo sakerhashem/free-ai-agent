@@ -112,9 +112,6 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
         if (normalizedOutput && status !== "completed") {
             throw new OpenHandsExecutionError("OPENHANDS_INVALID_OUTPUT", "OpenHands output may only be stored with the completed state.");
         }
-        if (status === "completed" && current.status !== "completed" && !normalizedOutput && !current.output) {
-            throw new OpenHandsExecutionError("OPENHANDS_OUTPUT_REQUIRED", "A completed OpenHands execution must persist its final output.");
-        }
         if (current.output && normalizedOutput &&
             (current.output.response !== normalizedOutput.response)) {
             throw new OpenHandsExecutionError("OPENHANDS_OUTPUT_CONFLICT", "The completed OpenHands output is immutable.");
@@ -129,6 +126,9 @@ function createOpenHandsExecutionStore({ prismaClient = prisma, now = () => new 
                 return { changed: false, execution: current };
             }
             throw new OpenHandsExecutionError("OPENHANDS_INVALID_TRANSITION", "OpenHands execution state transition is not allowed.");
+        }
+        if (status === "completed" && current.status !== "completed" && !normalizedOutput && !current.output) {
+            throw new OpenHandsExecutionError("OPENHANDS_OUTPUT_REQUIRED", "A completed OpenHands execution must persist its final output.");
         }
         if (conversationId && current.conversationId && current.conversationId !== conversationId) {
             throw new OpenHandsExecutionError("OPENHANDS_CONVERSATION_CONFLICT", "Execution is already linked to another conversation.");
