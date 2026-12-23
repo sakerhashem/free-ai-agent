@@ -242,7 +242,7 @@ function createOpenHandsAgentServerClient({
     return Object.freeze({
         healthCheck: () => request("/health"),
         readinessCheck: () => request("/ready"),
-        getServerInfo: () => request("/server_info"),
+        getServerInfo: (options = {}) => request("/server_info", { signal: options.signal }),
         startConversation: async (payload, options = {}) => {
             const result = await request("/api/conversations", {
                 method: "POST",
